@@ -17,15 +17,26 @@ pas le périmètre du programme : rien ne doit le présenter comme un programme 
 
 | Chiffre | Règle | Au 2026-12-07 |
 |---|---|---|
-| Événements | villes ou événements où au moins une candidate est à « Jour J » | 2 |
+| Événements | événements du calendrier (`devfest_events`, rattachés par `candidates.city`) où au moins une candidate est à « Jour J » | 2 |
 | Postulantes | formulaire envoyé (`completed_at` renseigné) | 14 |
 | Candidatures envoyées | `subjects.application_state` ∈ {soumise, retenue}, ou statut ≥ « Candidature soumise » sur le parcours | 8 |
-| Retenues | `application_state` = retenue, ou statut ≥ « Retenue » sur le parcours | 7 |
+| Retenues | statut autre que « Non retenue », et `application_state` = retenue ou statut ≥ « Retenue » sur le parcours | 7 |
 | Ont présenté | statut « Jour J » | 6 |
 
 Les règles s'appuient sur `STATUS_PATH` (`src/lib/status.ts`) : « Non retenue » est hors du parcours,
 une candidature soumise puis non retenue reste comptée dans « envoyées » par son `application_state`.
 Une retenue qui s'est désistée reste à « Retenue » : comptée retenue, pas sur scène.
+
+Décisions prises après relecture (choix du constructeur, à vérifier par la propriétaire) :
+- « Candidatures envoyées » ne reprend pas `countsAsSubmitted` : une candidature partie chez les
+  organisateurs reste envoyée même si la coach rouvre ensuite les échanges sur la plateforme.
+- Une candidate « Autre » (`city='autre'`, événement tapé dans `city_other`) ne compte dans
+  « Événements » que si son texte correspond à un événement du calendrier ; son texte libre n'est
+  jamais affiché sur le site public. Elle compte dans les autres chiffres comme toutes.
+- Limite connue : le lien candidate → événement passe par la ville. Modifier un événement passé
+  pour en faire l'édition suivante (Douala 2026 → 2027) fausserait les chiffres ; règle d'usage
+  d'ici là : un nouvel événement = une nouvelle fiche dans Admin → Événements. Le vrai correctif
+  (candidate rattachée à un événement précis) appartient au chantier cohorte IWD 2027.
 
 Conséquence pour l'équipe : les chiffres suivent les fiches. Après chaque événement, passer à
 « Jour J » celles qui ont présenté (et poser « Retenue » quand une candidature est acceptée hors plateforme).
