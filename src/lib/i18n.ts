@@ -125,7 +125,7 @@ const fr = {
       note: 'Tu cherches encore ton sujet, tu as un domaine, un sujet précis ou une proposition déjà rédigée ? Le formulaire s’adapte à ton point de départ.',
     },
     quote: {
-      text: 'Les femmes sont encore rares sur les scènes et les panels tech. Je mets mon expérience au service des jeunes femmes pour qu’elles partagent davantage leur savoir-faire.',
+      text: 'Les femmes sont encore rares sur les scènes et les panels tech. Avec SheSpeaks, nous mettons l’expérience de celles qui y sont déjà passées au service des plus jeunes, afin de les inciter à partager davantage leur savoir-faire.',
       name: 'Valentine Nguemne',
       role: 'Fondatrice de SheSpeaks',
     },
@@ -432,7 +432,7 @@ const en: Dict = {
       note: 'Still looking for a topic, have a field, a specific topic or a written proposal? The form adapts to where you are.',
     },
     quote: {
-      text: 'Women are still rare on tech stages and panels. I’m putting my experience to work so more young women can share their expertise.',
+      text: 'Women are still rare on tech stages and panels. With SheSpeaks, we put the experience of those who have been there to work for younger women, to encourage them to share their expertise more.',
       name: 'Valentine Nguemne',
       role: 'Founder of SheSpeaks',
     },
