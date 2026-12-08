@@ -40,3 +40,7 @@ test('tabs: « Sur le site » comes last, only for a speaker at « Jour J »', (
   assert.equal(ids({ ...base, onStage: false }).includes('site'), false);
   assert.equal(ids(base).includes('site'), false);
 });
+
+test('tabs: « Sur le site » stays once a talk is saved, even after she left « Jour J » (to unpublish it)', () => {
+  assert.deepEqual(ids({ ...base, onStage: false, hasTalk: true }).slice(-1), ['site']);
+});

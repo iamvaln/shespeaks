@@ -20,11 +20,11 @@ export function SiteHeader({ locale, variant, cta }: { locale: Locale; variant: 
         </Link>
         {landing && (
           <nav className="site-nav" aria-label={n.sections}>
-            <a href="/#qui">{n.who}</a>
-            <a href="/#comment">{n.how}</a>
-            <a href="/#formats">{n.formats}</a>
-            <a href="/#faq">{n.faq}</a>
-            <Link href="/talks">{n.talks}</Link>
+            <a className="nav-anchor" href="/#qui">{n.who}</a>
+            <a className="nav-anchor" href="/#comment">{n.how}</a>
+            <a className="nav-anchor" href="/#formats">{n.formats}</a>
+            <a className="nav-anchor" href="/#faq">{n.faq}</a>
+            <Link href="/talks">{n.talks}</Link>{/* a page, not a section: kept on small screens too */}
           </nav>
         )}
         <div className="actions">

@@ -45,17 +45,35 @@ export async function addTalkPhoto(talkId: number, data: Buffer, opts: { portrai
   if (!img) return { error: 'bad_type' };
   const filename = `talks/${talkId}/${crypto.randomUUID()}.jpg`;
   await putObject(filename, img.data, 'image/jpeg');
-  const old = opts.portrait ? await all<TalkPhoto>('SELECT * FROM talk_photos WHERE talk_id = ? AND is_portrait = 1', talkId) : [];
-  const id = await tx(async () => {
-    if (opts.portrait) await run('DELETE FROM talk_photos WHERE talk_id = ? AND is_portrait = 1', talkId);
-    return insert(
-      `INSERT INTO talk_photos (talk_id, filename, mime, size, width, height, position, is_portrait)
-       VALUES (?, ?, ?, ?, ?, ?, (SELECT COALESCE(MAX(position), 0) + 1 FROM talk_photos WHERE talk_id = ?), ?)`,
-      talkId, filename, 'image/jpeg', img.data.length, img.width, img.height, talkId, opts.portrait ? 1 : 0,
-    );
-  });
+  let old: TalkPhoto[] = [];
+  let id: number;
+  try {
+    old = opts.portrait ? await all<TalkPhoto>('SELECT * FROM talk_photos WHERE talk_id = ? AND is_portrait = 1', talkId) : [];
+    id = await tx(async () => {
+      if (opts.portrait) await run('DELETE FROM talk_photos WHERE talk_id = ? AND is_portrait = 1', talkId);
+      return insert(
+        `INSERT INTO talk_photos (talk_id, filename, mime, size, width, height, position, is_portrait)
+         VALUES (?, ?, ?, ?, ?, ?, (SELECT COALESCE(MAX(position), 0) + 1 FROM talk_photos WHERE talk_id = ?), ?)`,
+        talkId, filename, 'image/jpeg', img.data.length, img.width, img.height, talkId, opts.portrait ? 1 : 0,
+      );
+    });
+  } catch (e) {
+    // not recorded (talk deleted meanwhile, two portraits sent at once): the file would be served by nothing, ever
+    await removeObject(filename).catch(() => {});
+    throw e;
+  }
   for (const p of old) await removeObject(p.filename);
   return { id };
+}
+
+/** Every stored file of a candidate (candidacy photos, photos of her talks): what to remove with her, the rows go by cascade. */
+export async function filesOfCandidate(candidateId: number): Promise<string[]> {
+  const rows = await all<{ filename: string }>(
+    `SELECT filename FROM photos WHERE candidate_id = ?
+     UNION ALL SELECT p.filename FROM talk_photos p JOIN talks t ON t.id = p.talk_id WHERE t.candidate_id = ?`,
+    candidateId, candidateId,
+  );
+  return rows.map((r) => r.filename);
 }
 
 export async function deleteTalkPhoto(talkId: number, photoId: number): Promise<void> {

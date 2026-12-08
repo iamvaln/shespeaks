@@ -46,6 +46,16 @@ export function pickLang(fr: string | null | undefined, en: string | null | unde
   return first?.trim() || second?.trim() || null;
 }
 
+/** The language pickLang shows: the asked one when it has text, else the other one, else none (for the `lang` attribute). */
+export function langOf(fr: string | null | undefined, en: string | null | undefined, locale: Locale): Locale | null {
+  const other: Locale = locale === 'en' ? 'fr' : 'en';
+  const has = (l: Locale) => !!(l === 'fr' ? fr : en)?.trim();
+  return has(locale) ? locale : has(other) ? other : null;
+}
+
+/** Cache of a stage photo: short when public, so a talk unpublished leaves browsers and proxies within minutes; never for a coach preview. */
+export const PHOTO_CACHE = { public: 'public, max-age=300', private: 'private, no-store' } as const;
+
 /** « 3-raissa-wokmeni »: the id makes the address, the name only makes it readable. */
 export function talkSlug(id: number, publicName: string): string {
   const words = publicName.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');

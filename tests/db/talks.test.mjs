@@ -184,3 +184,33 @@ test('a talk stays reachable from its fiche (and can be unpublished) after its e
   assert.deepEqual(await talks.publicTalks('fr'), []);
   await raw`update devfest_events set title = 'DevFest Douala 2026' where id = ${dla}`;
 });
+
+test('publicTalk(0) is no talk, never the first one of the list', { skip }, async () => {
+  await clean();
+  await talks.saveTalk(await candidate(), fields());
+  assert.equal(await talks.publicTalk(0, 'fr'), null);
+});
+
+test('a speaker moved off « Jour J » keeps her saved talk in the fiche, off the site, and can unpublish it', { skip }, async () => {
+  await clean();
+  const id = await candidate();
+  const { talkId } = await talks.saveTalk(id, fields());
+  await raw`update candidates set status = 'repetition_faite' where id = ${id}`;
+  assert.equal(await talks.hasTalk(id), true);
+  const r = await talks.talkForFiche(id);
+  assert.equal(r.refusal, null);
+  assert.equal(r.offStage, true);
+  assert.equal(r.talk?.id, talkId);
+  assert.deepEqual(await talks.saveTalk(id, fields({ published: false })), { ok: true, talkId });
+  assert.equal((await raw`select published from talks where id = ${talkId}`)[0].published, 0);
+  assert.equal(await talks.hasTalk(await candidate({ status: 'retenue' })), false);
+  assert.equal((await talks.talkForFiche(await candidate({ status: 'retenue' }))).refusal, talks.NOT_ON_STAGE, 'without a saved talk, still closed');
+});
+
+test('public talks say in which language each text is shown, the title in the language of her talk', { skip }, async () => {
+  await clean();
+  const id = await candidate({ lang: 'en', title: 'Cloud security' });
+  const { talkId } = await talks.saveTalk(id, fields({ testimonial_fr: '', testimonial_en: 'Great.', summary_fr: 'Résumé', summary_en: '' }));
+  const t = await talks.publicTalk(talkId, 'fr');
+  assert.deepEqual(t.lang, { title: 'en', tagline: 'fr', summary: 'fr', testimonial: 'en' });
+});

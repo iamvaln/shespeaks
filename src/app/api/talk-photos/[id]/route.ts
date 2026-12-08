@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { getSessionCoach } from '@/lib/auth';
 import { getObject } from '@/lib/storage';
 import { viewablePhoto } from '@/lib/talk-photos';
+import { PHOTO_CACHE } from '@/lib/proof';
 
 export const dynamic = 'force-dynamic';
 
@@ -12,6 +13,6 @@ export async function GET(_req: NextRequest, ctx: { params: Promise<{ id: string
   const data = v ? await getObject(v.photo.filename) : null;
   if (!v || !data) return new NextResponse('Not found', { status: 404 });
   return new NextResponse(new Uint8Array(data), {
-    headers: { 'content-type': v.photo.mime, 'cache-control': v.isPublic ? 'public, max-age=3600' : 'private, no-store', 'x-content-type-options': 'nosniff' },
+    headers: { 'content-type': v.photo.mime, 'cache-control': v.isPublic ? PHOTO_CACHE.public : PHOTO_CACHE.private, 'x-content-type-options': 'nosniff' },
   });
 }
