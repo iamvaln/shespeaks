@@ -4,7 +4,7 @@ import { DICT } from '../src/lib/i18n.ts';
 
 const plain = (s: string) => s.replace(/[  ]/g, ' ');
 
-test('figures band: title, the four figures and the events line, in French and English', () => {
+test('figures band: title, the four figures and the events figure, in French and English', () => {
   const fr = DICT.fr.home.proof;
   const en = DICT.en.home.proof;
   assert.equal(plain(fr.eyebrow), 'Ce qu’on a déjà fait');
@@ -12,10 +12,10 @@ test('figures band: title, the four figures and the events line, in French and E
   assert.equal(en.title(6), '6 women prepared by SheSpeaks have already taken the stage');
   assert.deepEqual(fr.figures.map((f) => f[0]), ['postulantes', 'candidatures envoyées', 'retenues', 'sur scène']);
   assert.deepEqual(en.figures.map((f) => f[0]), ['applicants', 'applications sent', 'selected', 'on stage']);
-  assert.equal(plain(fr.events(1)), 'Sur 1 événement :');
-  assert.equal(plain(fr.events(2)), 'Sur 2 événements :');
-  assert.equal(en.events(1), 'At 1 event:');
-  assert.equal(en.events(2), 'Across 2 events:');
+  // the events are a fifth figure, never a list of names (it would not scale, and would read as a DevFest programme)
+  assert.equal('events' in fr, false);
+  assert.deepEqual([fr.eventsFigure.what(1), fr.eventsFigure.what(2), plain(fr.eventsFigure.how)], ['événement', 'événements', 'où elles ont pris la parole']);
+  assert.deepEqual([en.eventsFigure.what(1), en.eventsFigure.what(2), en.eventsFigure.how], ['event', 'events', 'where they took the stage']);
 });
 
 test('testimonials and the « Talks » link, in French and English', () => {
