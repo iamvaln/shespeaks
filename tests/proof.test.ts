@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { isPublic, pickLang, programFigures, talkIdFromSlug, talkSlug, type FigureRow } from '../src/lib/proof.ts';
+import { PHOTO_CACHE, isPublic, langOf, pickLang, programFigures, talkIdFromSlug, talkSlug, type FigureRow } from '../src/lib/proof.ts';
 
 const EVENTS = [
   { id: 1, city: 'yaounde', name: 'Yaoundé', title: 'DevFest Yaoundé 2026', event_date: '2026-11-21' },
@@ -67,6 +67,19 @@ test('bilingual text: the asked language, else the other one, else nothing', () 
   assert.equal(pickLang('Salut', null, 'en'), 'Salut');
   assert.equal(pickLang(' Salut ', 'Hello', 'fr'), 'Salut');
   assert.equal(pickLang(' ', null, 'en'), null);
+});
+
+test('the language of a bilingual text as shown: the asked one, else the other one, else none', () => {
+  assert.equal(langOf('Salut', 'Hello', 'fr'), 'fr');
+  assert.equal(langOf('', 'Hello', 'fr'), 'en');
+  assert.equal(langOf('Salut', ' ', 'en'), 'fr');
+  assert.equal(langOf(null, null, 'en'), null);
+});
+
+test('a public stage photo is cached at most five minutes, so unpublishing a talk takes it off quickly', () => {
+  const m = /max-age=(\d+)/.exec(PHOTO_CACHE.public);
+  assert.ok(m && Number(m[1]) <= 300, PHOTO_CACHE.public);
+  assert.equal(PHOTO_CACHE.private, 'private, no-store');
 });
 
 test('talk slug: id then the name without accents; the id is what counts', () => {

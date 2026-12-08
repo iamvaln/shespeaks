@@ -20,7 +20,7 @@ import { pitchToSave } from '@/lib/journey';
 import { postMessage } from '@/lib/messages';
 import { isoOrNull } from '@/lib/dates';
 import { saveTalk } from '@/lib/talks';
-import { deleteTalkPhoto, moveTalkPhoto } from '@/lib/talk-photos';
+import { deleteTalkPhoto, filesOfCandidate, moveTalkPhoto } from '@/lib/talk-photos';
 
 const str = (f: FormData, k: string) => String(f.get(k) ?? '').trim();
 const num = (f: FormData, k: string) => Number(f.get(k));
@@ -271,8 +271,9 @@ export async function deleteCandidateAction(f: FormData) {
   const id = num(f, 'id');
   if (str(f, 'confirm') !== 'SUPPRIMER') return back(cpath(id), 'Tape SUPPRIMER pour confirmer', true);
   if (await exchangeLock(id)) return back(cpath(id), 'Suppression impossible pendant les échanges : une proposition attend sa réponse, son sujet est approuvé ou sa candidature soumise.', true);
-  for (const p of await all<{ filename: string }>('SELECT filename FROM photos WHERE candidate_id=?', id)) await removeObject(p.filename);
+  const files = await filesOfCandidate(id); // candidacy and stage photos: the rows go with her by cascade, the files must be removed here
   await run('DELETE FROM candidates WHERE id=?', id);
+  for (const name of files) await removeObject(name);
   return back('/admin/candidates', 'Candidate supprimée');
 }
 

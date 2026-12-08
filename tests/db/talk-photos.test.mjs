@@ -160,3 +160,21 @@ test('an image bigger than 60 million pixels is refused before it is decoded (a 
   assert.ok(bomb.length < 10 * 1024 * 1024, 'light enough to pass the 10 Mo check');
   assert.equal((await tp.addTalkPhoto(t.id, bomb, { portrait: false })).error, 'bad_type');
 });
+
+test('a photo that cannot be recorded leaves no file behind', { skip }, async () => {
+  const before = fs.existsSync(path.join(dataDir, 'uploads', 'talks', '987654'));
+  await assert.rejects(tp.addTalkPhoto(987654, await JPG(), { portrait: false }));
+  assert.equal(before, false);
+  const dir = path.join(dataDir, 'uploads', 'talks', '987654');
+  assert.deepEqual(fs.existsSync(dir) ? fs.readdirSync(dir) : [], []);
+});
+
+test('the files of a candidate: her candidacy photos and the photos of her talks', { skip }, async () => {
+  const t = await talk();
+  const a = await tp.addTalkPhoto(t.id, await JPG(), { portrait: true });
+  const b = await tp.addTalkPhoto(t.id, await JPG(), { portrait: false });
+  await raw`insert into photos (candidate_id, filename, mime, size) values (${t.candidate}, 'candidates/x.jpg', 'image/jpeg', 10)`;
+  const files = await tp.filesOfCandidate(t.candidate);
+  const names = (await raw`select filename from talk_photos where id in (${a.id}, ${b.id})`).map((r) => r.filename);
+  assert.deepEqual([...files].sort(), ['candidates/x.jpg', ...names].sort());
+});

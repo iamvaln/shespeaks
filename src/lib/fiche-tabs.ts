@@ -6,7 +6,7 @@ export type FicheTab = { id: string; label: string; count: number | null };
  * are for consultation, in their own tab placed after « Réponses ». Without a series ever sent (a status moved by hand, « déjà soumise »)
  * there is nothing to consult: the block stays where it was, read-only.
  */
-export function ficheTabs(i: { hasTracks: boolean; tracksReadOnly: boolean; tracksSent: boolean; hasPlan: boolean; notes: number; photos: number; onStage?: boolean }): FicheTab[] {
+export function ficheTabs(i: { hasTracks: boolean; tracksReadOnly: boolean; tracksSent: boolean; hasPlan: boolean; notes: number; photos: number; onStage?: boolean; hasTalk?: boolean }): FicheTab[] {
   const ownTab = tracksInOwnTab(i);
   return [
     { id: 'sujet', label: ownTab ? 'Sujet' : 'Sujet et pistes', count: null },
@@ -15,7 +15,8 @@ export function ficheTabs(i: { hasTracks: boolean; tracksReadOnly: boolean; trac
     { id: 'notes', label: 'Notes et historique', count: i.notes || null },
     { id: 'photos', label: 'Photos', count: i.photos || null },
     ...(i.hasPlan ? [{ id: 'plan', label: 'Plan de route', count: null }] : []),
-    ...(i.onStage ? [{ id: 'site', label: 'Sur le site', count: null }] : []), // what the public site shows of her talk
+    // what the public site shows of her talk; kept once a talk is saved, so it can still be unpublished after she left « Jour J »
+    ...(i.onStage || i.hasTalk ? [{ id: 'site', label: 'Sur le site', count: null }] : []),
   ];
 }
 export const tracksInOwnTab = (i: { hasTracks: boolean; tracksReadOnly: boolean; tracksSent: boolean }): boolean => i.hasTracks && i.tracksReadOnly && i.tracksSent;

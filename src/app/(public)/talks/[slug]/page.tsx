@@ -44,19 +44,19 @@ export default async function TalkPage({ params }: { params: Promise<{ slug: str
             {talk.portraitId ? <img src={`/api/talk-photos/${talk.portraitId}`} alt={talk.name} width={160} height={160} /> : null}
             <div>
               <p className="lp-eyebrow">{talk.event.name}{talk.event.date ? ` · ${fmtDate(talk.event.date, locale)}` : ''}</p>
-              <h1 className="lp-h2 lp-h2-lg">{talk.title}</h1>
-              <p className="tk-talk-who"><strong>{talk.name}</strong>{talk.tagline ? <span> · {talk.tagline}</span> : null}</p>
+              <h1 className="lp-h2 lp-h2-lg" lang={talk.lang.title ?? undefined}>{talk.title}</h1>
+              <p className="tk-talk-who"><strong>{talk.name}</strong>{talk.tagline ? <span lang={talk.lang.tagline ?? undefined}> · {talk.tagline}</span> : null}</p>
             </div>
           </header>
           {talk.summary && (
-            <section aria-labelledby="h-summary"><h2 id="h-summary" className="tk-h3">{d.summary}</h2><p className="tk-text">{talk.summary}</p></section>
+            <section aria-labelledby="h-summary"><h2 id="h-summary" className="tk-h3">{d.summary}</h2><p className="tk-text" lang={talk.lang.summary ?? undefined}>{talk.summary}</p></section>
           )}
           {talk.testimonial && (
-            <section aria-labelledby="h-voice"><h2 id="h-voice" className="tk-h3">{d.testimonial}</h2><blockquote className="tk-quote"><p className="tk-text">{talk.testimonial}</p></blockquote></section>
+            <section aria-labelledby="h-voice"><h2 id="h-voice" className="tk-h3">{d.testimonial}</h2><blockquote className="tk-quote"><p className="tk-text" lang={talk.lang.testimonial ?? undefined}>{talk.testimonial}</p></blockquote></section>
           )}
           {talk.photoIds.length > 0 && (
             <section aria-labelledby="h-photos"><h2 id="h-photos" className="tk-h3">{d.photos}</h2>
-              <Gallery ids={talk.photoIds} labels={{ open: talk.photoIds.map((_, i) => d.open(i + 1)), close: d.close, prev: d.prev, next: d.next }} />
+              <Gallery ids={talk.photoIds} labels={{ title: `${d.photos} · ${talk.name}`, open: talk.photoIds.map((_, i) => d.open(i + 1)), photo: talk.photoIds.map((_, i) => d.photo(i + 1, talk.photoIds.length)), close: d.close, prev: d.prev, next: d.next }} />
             </section>
           )}
         </article>

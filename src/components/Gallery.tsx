@@ -2,7 +2,7 @@
 // A talk's stage photos: thumbnails, and a full-size view (previous / next, Escape or « Fermer » to close).
 import { useEffect, useRef, useState } from 'react';
 
-export function Gallery({ ids, labels }: { ids: number[]; labels: { open: string[]; close: string; prev: string; next: string } }) {
+export function Gallery({ ids, labels }: { ids: number[]; labels: { title: string; open: string[]; photo: string[]; close: string; prev: string; next: string } }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [at, setAt] = useState<number | null>(null);
   useEffect(() => {
@@ -24,15 +24,15 @@ export function Gallery({ ids, labels }: { ids: number[]; labels: { open: string
           </li>
         ))}
       </ul>
-      <dialog ref={dialog} className="tk-lightbox" onClose={() => setAt(null)} onKeyDown={(e) => { if (e.key === 'ArrowRight') go(1); if (e.key === 'ArrowLeft') go(-1); }}
+      <dialog ref={dialog} className="tk-lightbox" aria-label={labels.title} onClose={() => setAt(null)} onKeyDown={(e) => { if (e.key === 'ArrowRight') go(1); if (e.key === 'ArrowLeft') go(-1); }}
         onClick={(e) => { if (e.target === e.currentTarget) setAt(null); }}>
         {at !== null && (
           <>
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={`/api/talk-photos/${ids[at]}`} alt="" />
+            <img src={`/api/talk-photos/${ids[at]}`} alt={labels.photo[at]} />
             <div className="tk-lightbox-bar">
               {ids.length > 1 && <button type="button" onClick={() => go(-1)} aria-label={labels.prev}>←</button>}
-              <span>{at + 1} / {ids.length}</span>
+              <span aria-hidden="true">{at + 1} / {ids.length}</span>
               {ids.length > 1 && <button type="button" onClick={() => go(1)} aria-label={labels.next}>→</button>}
               <button type="button" onClick={() => setAt(null)}>{labels.close}</button>
             </div>

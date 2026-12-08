@@ -35,6 +35,7 @@ import { appUrl } from '@/lib/mail';
 import { admissionOpen } from '@/lib/calendar';
 import { ficheTabs, tracksInOwnTab } from '@/lib/fiche-tabs';
 import { SiteTab } from './SiteTab';
+import { hasTalk } from '@/lib/talks';
 import { todayIso } from '@/lib/dates';
 import { getSetting } from '@/lib/db';
 import { CHOOSE_AFTER_HER, journeyOf, listProposals, lockOf, LOCK_MESSAGE, needsChoice, NEEDS_CHOICE } from '@/lib/proposals';
@@ -150,7 +151,7 @@ export default async function Fiche({ params, searchParams }: { params: Promise<
   const wa = (c.whatsapp ?? '').replace(/[^\d]/g, '');
   const now = new Date();
 
-  const TABS = ficheTabs({ hasTracks, tracksReadOnly, tracksSent, hasPlan: !!rm, notes: notes.length, photos: photos.length, onStage: c.status === 'jour_j' }).map((t) => [t.id, t.label, t.count] as [string, string, number | null]);
+  const TABS = ficheTabs({ hasTracks, tracksReadOnly, tracksSent, hasPlan: !!rm, notes: notes.length, photos: photos.length, onStage: c.status === 'jour_j', hasTalk: await hasTalk(id) }).map((t) => [t.id, t.label, t.count] as [string, string, number | null]);
   const tab = TABS.some(([t]) => t === one(sp.tab)) ? one(sp.tab) : 'sujet';
   const tabHref = (t: string) => `/admin/candidates/${id}${t === 'sujet' ? '' : `?tab=${t}`}`;
 

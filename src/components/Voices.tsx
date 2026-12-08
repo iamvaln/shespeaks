@@ -22,11 +22,11 @@ export function Voices({ talks, locale }: { talks: PublicTalk[]; locale: Locale 
           {talks.map((x) => (
             <li key={x.id} className="lp-voice">
               <Link href={`/talks/${x.slug}`} className="lp-voice-link">
-                <blockquote><p>{x.testimonial}</p></blockquote>
+                <blockquote><p lang={x.lang.testimonial ?? undefined}>{x.testimonial}</p></blockquote>
                 <div className="lp-voice-who">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   {x.portraitId ? <img src={`/api/talk-photos/${x.portraitId}`} alt="" width={56} height={56} loading="lazy" decoding="async" /> : <span className="lp-voice-ph" aria-hidden="true" />}
-                  <span><strong>{x.name}</strong><span>{x.title}</span><span className="lp-voice-ev">{x.event.name}</span></span>
+                  <span><strong>{x.name}</strong><span lang={x.lang.title ?? undefined}>{x.title}</span><span className="lp-voice-ev">{x.event.name}</span></span>
                 </div>
               </Link>
             </li>

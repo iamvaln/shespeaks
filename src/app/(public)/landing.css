@@ -29,7 +29,12 @@
 .landing-refresh .site-header .btn { background: var(--lp-amber); border-color: var(--lp-amber); color: var(--lp-navy); border-radius: 10px; min-height: 40px; padding: 8px 16px; font-size: 14px; font-weight: 700; gap: 8px; }
 .landing-refresh .site-header .btn:hover { filter: brightness(1.05); }
 /* French labels need ~1000px; below 1024px the section links live in the footer */
-@media (min-width: 1024px) { .landing-refresh .site-nav { display: flex; } }
+/* below 1024 px only the « Talks » link stays (the others are sections of the home page, reached by scrolling) */
+.landing-refresh .site-nav { display: flex; }
+@media (max-width: 1023px) { .landing-refresh .site-nav .nav-anchor { display: none; } .landing-refresh .site-nav { justify-self: end; } }
+@media (max-width: 479px) { .landing-refresh .site-header .bar { gap: 8px; } .landing-refresh .site-nav a { padding: 8px 4px; font-size: 14px; } }
+/* five links between 1024 and 1199 px: tighter, so the button still fits */
+@media (min-width: 1024px) and (max-width: 1199px) { .landing-refresh .site-nav { gap: 0; } .landing-refresh .site-nav a { padding: 8px 9px; font-size: 14px; } }
 
 /* language menu */
 .lang-menu { position: relative; }
@@ -244,8 +249,8 @@
 .lp-voice-link:hover { border-color: var(--lp-orange); }
 .lp-voice blockquote { margin: 0; }
 .lp-voice blockquote p { margin: 0; font-size: 16px; line-height: 1.55; display: -webkit-box; -webkit-line-clamp: 6; -webkit-box-orient: vertical; overflow: hidden; }
-.lp-voice blockquote p::before { content: '« '; color: var(--lp-orange); font-weight: 800; }
-.lp-voice blockquote p::after { content: ' »'; color: var(--lp-orange); font-weight: 800; }
+.lp-voice blockquote p::before { content: '«\202F'; color: var(--lp-orange); font-weight: 800; }
+.lp-voice blockquote p::after { content: '\202F»'; color: var(--lp-orange); font-weight: 800; }
 .lp-voice-who { display: flex; gap: 12px; align-items: center; }
 .lp-voice-who img, .lp-voice-ph { flex: none; width: 56px; height: 56px; border-radius: 50%; object-fit: cover; object-position: 50% 25%; background: var(--lp-bubble); }
 .lp-voice-who > span { display: grid; gap: 2px; font-size: 14px; color: var(--lp-soft); }

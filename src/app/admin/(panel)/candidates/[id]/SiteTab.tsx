@@ -29,7 +29,7 @@ function Pair({ label, name, fr, en, rows }: { label: string; name: string; fr: 
 }
 
 export async function SiteTab({ id }: { id: number }) {
-  const { talk, event, candidate, refusal } = await talkForFiche(id);
+  const { talk, event, candidate, refusal, offStage } = await talkForFiche(id);
   if (refusal || !candidate || !event) {
     return <Fold id="h-site" title="Sur le site"><p className="a-muted" style={{ margin: 0 }}>{refusal}</p></Fold>;
   }
@@ -43,11 +43,12 @@ export async function SiteTab({ id }: { id: number }) {
     <>
       <Fold id="h-site" title="Sur le site">
         <p className="a-muted" style={{ margin: 0 }}>Ce que le site public montre de son talk au {eventName(event)} : son témoignage sur l’accueil, sa carte dans Talks et sa page.</p>
+        {offStage && <p className="a-inline-msg is-err" style={{ margin: 0 }}>Elle n’est plus à « Jour J » : son talk n’apparaît plus sur le site, même publié. Il y revient si elle repasse à « Jour J » et que « Publier » est coché.</p>}
         <InlineForm action={saveTalkAction} className="a-stack" watchEdits>
           <input type="hidden" name="id" value={id} />
           <label className="a-check"><input type="checkbox" name="published" value="1" defaultChecked={!!talk?.published} />
             <span><strong>Publier sur le site</strong><br /><span className="a-sub" style={{ whiteSpace: 'normal' }}>Seulement avec son accord.</span></span></label>
-          {talk?.published ? <p style={{ margin: 0 }}><Link href={`/talks/${talkSlug(talk.id, name)}`} target="_blank">Voir sa page</Link></p> : null}
+          {talk?.published && !offStage ? <p style={{ margin: 0 }}><Link href={`/talks/${talkSlug(talk.id, name)}`} target="_blank">Voir sa page</Link></p> : null}
           <label className="a-label">Nom public<input className="a-input" name="public_name" defaultValue={name} maxLength={80} placeholder="Prénom Nom, comme sur son affiche" /></label>
           <p className="a-sub" style={{ margin: 0, whiteSpace: 'normal' }}>Titre du talk : <strong>{subject?.title || '—'}</strong> (titre du sujet, modifiable dans l’onglet Sujet)</p>
           <Pair label="Ligne de présentation" name="tagline" fr={v(talk?.tagline_fr)} en={v(talk?.tagline_en)} />

@@ -39,3 +39,8 @@ test('Talks pages: titles, empty state and talk page headings, in French and Eng
   assert.deepEqual([fr.summary, fr.testimonial, fr.photos, fr.back], ['Le talk', 'Son témoignage', 'Sur scène', 'Tous les talks']);
   assert.deepEqual([en.summary, en.testimonial, en.photos, en.back], ['The talk', 'In her words', 'On stage', 'All talks']);
 });
+
+test('full-size photo: its name says which one, in French and English', () => {
+  assert.equal(plain(DICT.fr.talks.photo(2, 5)), 'Photo 2 sur 5');
+  assert.equal(DICT.en.talks.photo(2, 5), 'Photo 2 of 5');
+});

@@ -2,7 +2,7 @@
 // decided by isPublic (src/lib/proof.ts); PUBLIC_TALK_WHERE is the same rule in SQL, shared with the public photo route.
 import { all, get, insert } from './db.ts';
 import { findEvent, getCandidate, listEvents, eventName, type Candidate, type EventRow, type Subject } from './data.ts';
-import { isPublic, pickLang, programFigures, talkSlug, type FigureRow, type Figures } from './proof.ts';
+import { isPublic, langOf, pickLang, programFigures, talkSlug, type FigureRow, type Figures } from './proof.ts';
 import type { Locale } from './questions.ts';
 
 const NOW = `(now() at time zone 'utc')`;
@@ -25,6 +25,8 @@ export type TalkFields = {
 export type PublicTalk = {
   id: number; slug: string; name: string; tagline: string | null; title: string; summary: string | null; testimonial: string | null;
   event: { id: number; name: string; date: string | null }; portraitId: number | null; photoIds: number[];
+  /** The language each text is shown in (the other one when the asked one is empty), for the `lang` attribute. */
+  lang: { title: Locale | null; tagline: Locale | null; summary: Locale | null; testimonial: Locale | null };
 };
 
 /** A talk row `t`, its candidate `c` and its event `e` (joined): public only when published, at « Jour J ». The join keeps the event rule. */
@@ -48,19 +50,32 @@ export async function loadFigures(): Promise<Figures | null> {
 export const NOT_ON_STAGE = 'Le bloc « Sur le site » s’ouvre quand elle est à « Jour J ».';
 export const NO_EVENT = 'Son événement n’est pas dans le calendrier : ajoute-le dans Événements pour pouvoir publier son talk.';
 
-/** The talk of a fiche for its event, or why « Sur le site » is closed. */
-export async function talkForFiche(candidateId: number): Promise<{ talk: Talk | null; event: EventRow | null; candidate: Candidate | null; refusal: string | null }> {
+/** Whether « Sur le site » has something saved for her (the tab then stays, even off « Jour J »). */
+export async function hasTalk(candidateId: number): Promise<boolean> {
+  return !!(await get<{ id: number }>('SELECT id FROM talks WHERE candidate_id = ? LIMIT 1', candidateId));
+}
+
+/**
+ * The talk of a fiche for its event, or why « Sur le site » is closed. A talk already saved stays open after she left « Jour J »
+ * (`offStage`): the site no longer shows it, and the coach must still be able to unpublish it.
+ */
+export async function talkForFiche(candidateId: number): Promise<{ talk: Talk | null; event: EventRow | null; candidate: Candidate | null; refusal: string | null; offStage: boolean }> {
   const candidate = (await getCandidate(candidateId)) ?? null;
-  if (!candidate) return { talk: null, event: null, candidate, refusal: 'Fiche introuvable.' };
+  if (!candidate) return { talk: null, event: null, candidate, refusal: 'Fiche introuvable.', offStage: false };
   const events = await listEvents();
   // a talk already saved keeps its event, even when the event was renamed since (her « Autre » text no longer matches): the coach must
   // always be able to reach it, if only to unpublish it
   const saved = (await get<Talk>('SELECT * FROM talks WHERE candidate_id = ? ORDER BY id LIMIT 1', candidateId)) ?? null;
-  const event = (saved && events.find((e) => e.id === saved.event_id)) || findEvent(candidate, events);
-  if (candidate.status !== 'jour_j') return { talk: null, event, candidate, refusal: NOT_ON_STAGE };
-  if (!event) return { talk: null, event: null, candidate, refusal: NO_EVENT };
+  const savedEvent = saved ? events.find((e) => e.id === saved.event_id) ?? null : null;
+  const offStage = candidate.status !== 'jour_j';
+  if (offStage) {
+    return saved && savedEvent ? { talk: saved, event: savedEvent, candidate, refusal: null, offStage }
+      : { talk: null, event: savedEvent ?? findEvent(candidate, events), candidate, refusal: NOT_ON_STAGE, offStage };
+  }
+  const event = savedEvent || findEvent(candidate, events);
+  if (!event) return { talk: null, event: null, candidate, refusal: NO_EVENT, offStage };
   const talk = saved && saved.event_id === event.id ? saved : null;
-  return { talk, event, candidate, refusal: null };
+  return { talk, event, candidate, refusal: null, offStage };
 }
 
 /** What a talk not saved yet starts with: her name, and the abstract of her subject in the language of her talk. */
@@ -90,23 +105,24 @@ export async function saveTalk(candidateId: number, f: TalkFields): Promise<{ ok
   return { ok: true, talkId };
 }
 
-type Row = Talk & { status: string; subject_title: string | null; ev_city: string; ev_name: string; ev_title: string | null; ev_date: string | null };
+type Row = Talk & { status: string; talk_language: string | null; subject_title: string | null; ev_city: string; ev_name: string; ev_title: string | null; ev_date: string | null };
 
 async function loadPublic(locale: Locale, onlyId?: number): Promise<PublicTalk[]> {
+  const one = onlyId !== undefined; // an id of 0 is no talk, never « all of them »
   const rows = await all<Row>(
-    `SELECT t.*, c.status, s.title AS subject_title, e.city AS ev_city, e.name AS ev_name, e.title AS ev_title, e.event_date AS ev_date
+    `SELECT t.*, c.status, c.talk_language, s.title AS subject_title, e.city AS ev_city, e.name AS ev_name, e.title AS ev_title, e.event_date AS ev_date
        FROM talks t JOIN candidates c ON c.id = t.candidate_id JOIN devfest_events e ON e.id = t.event_id
        LEFT JOIN subjects s ON s.candidate_id = t.candidate_id
-      WHERE ${PUBLIC_TALK_WHERE}${onlyId ? ' AND t.id = ?' : ''}
+      WHERE ${PUBLIC_TALK_WHERE}${one ? ' AND t.id = ?' : ''}
       ORDER BY e.event_date DESC NULLS LAST, t.published_at DESC NULLS LAST, t.id DESC`,
-    ...(onlyId ? [onlyId] : []),
+    ...(one ? [onlyId] : []),
   );
   const shown = rows.filter((r) => isPublic({ published: r.published, status: r.status, eventExists: true }));
   if (!shown.length) return [];
   const photos = await all<{ id: number; talk_id: number; is_portrait: number }>(
     `SELECT p.id, p.talk_id, p.is_portrait FROM talk_photos p JOIN talks t ON t.id = p.talk_id JOIN candidates c ON c.id = t.candidate_id
-      WHERE ${PUBLIC_TALK_WHERE}${onlyId ? ' AND t.id = ?' : ''} ORDER BY p.position, p.id`,
-    ...(onlyId ? [onlyId] : []),
+      WHERE ${PUBLIC_TALK_WHERE}${one ? ' AND t.id = ?' : ''} ORDER BY p.position, p.id`,
+    ...(one ? [onlyId] : []),
   );
   return shown.map((r) => {
     const own = photos.filter((p) => p.talk_id === r.id);
@@ -121,6 +137,12 @@ async function loadPublic(locale: Locale, onlyId?: number): Promise<PublicTalk[]
       event: { id: r.event_id, name: eventName({ title: r.ev_title, name: r.ev_name }), date: r.ev_date },
       portraitId: own.find((p) => p.is_portrait)?.id ?? gallery[0] ?? null,
       photoIds: gallery,
+      lang: {
+        title: r.talk_language === 'en' || r.talk_language === 'fr' ? r.talk_language : null,
+        tagline: langOf(r.tagline_fr, r.tagline_en, locale),
+        summary: langOf(r.summary_fr, r.summary_en, locale),
+        testimonial: langOf(r.testimonial_fr, r.testimonial_en, locale),
+      },
     };
   });
 }
