@@ -1,0 +1,41 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { DICT } from '../src/lib/i18n.ts';
+
+const plain = (s: string) => s.replace(/[  ]/g, ' ');
+
+test('figures band: title, the four figures and the events line, in French and English', () => {
+  const fr = DICT.fr.home.proof;
+  const en = DICT.en.home.proof;
+  assert.equal(plain(fr.eyebrow), 'Ce qu’on a déjà fait');
+  assert.equal(plain(fr.title(6)), '6 femmes préparées par SheSpeaks sont déjà montées sur scène');
+  assert.equal(en.title(6), '6 women prepared by SheSpeaks have already taken the stage');
+  assert.deepEqual(fr.figures.map((f) => f[0]), ['postulantes', 'candidatures envoyées', 'retenues', 'sur scène']);
+  assert.deepEqual(en.figures.map((f) => f[0]), ['applicants', 'applications sent', 'selected', 'on stage']);
+  assert.equal(plain(fr.events(1)), 'Sur 1 événement :');
+  assert.equal(plain(fr.events(2)), 'Sur 2 événements :');
+  assert.equal(en.events(1), 'At 1 event:');
+  assert.equal(en.events(2), 'Across 2 events:');
+});
+
+test('testimonials and the « Talks » link, in French and English', () => {
+  assert.equal(DICT.fr.home.voices.eyebrow, 'Elles racontent');
+  assert.equal(DICT.en.home.voices.eyebrow, 'In their words');
+  assert.equal(DICT.fr.home.voices.all, 'Voir tous les talks');
+  assert.equal(DICT.en.home.voices.all, 'See all talks');
+  assert.equal(DICT.fr.home.nav.talks, 'Talks');
+  assert.equal(DICT.en.home.nav.talks, 'Talks');
+});
+
+test('Talks pages: titles, empty state and talk page headings, in French and English', () => {
+  const fr = DICT.fr.talks;
+  const en = DICT.en.talks;
+  assert.equal(fr.title, 'Les talks');
+  assert.equal(en.title, 'Talks');
+  assert.equal(fr.lead, 'Les talks donnés par les femmes accompagnées par SheSpeaks.');
+  assert.equal(en.lead, 'Talks given by women supported by SheSpeaks.');
+  assert.equal(fr.empty, 'Les premiers talks arrivent bientôt.');
+  assert.equal(en.empty, 'The first talks are coming soon.');
+  assert.deepEqual([fr.summary, fr.testimonial, fr.photos, fr.back], ['Le talk', 'Son témoignage', 'Sur scène', 'Tous les talks']);
+  assert.deepEqual([en.summary, en.testimonial, en.photos, en.back], ['The talk', 'In her words', 'On stage', 'All talks']);
+});
