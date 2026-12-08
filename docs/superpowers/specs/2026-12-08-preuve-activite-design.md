@@ -76,10 +76,12 @@ de la fiche (« Sur le site »). La coach le remplit après avoir eu l'accord de
 | Ligne de présentation | FR et EN (ex. « Étudiante en ingénierie réseaux et télécoms ») |
 | Résumé public du talk | FR et EN ; la version FR (ou celle de la langue du talk) est préremplie avec le résumé du sujet (`subjects.abstract`) puis modifiable sans toucher à la candidature |
 | Témoignage | FR et EN |
-| Photos sur scène | dépôt de plusieurs photos JPG/PNG, ordre modifiable, suppression ; la coach choisit le portrait |
+| Portrait | une photo, facultative (voir plus bas) |
+| Photos sur scène | dépôt de plusieurs photos JPG/PNG, ordre modifiable, suppression |
 
 - Le **titre du talk** est celui du sujet (`subjects.title`), dans sa langue, jamais traduit.
-- **Portrait** (cartes, en-tête de la page) : une photo sur scène désignée par la coach ; par défaut la première.
+- **Portrait** (cartes, en-tête de la page) : un emplacement à part, une seule photo (un vrai portrait,
+  comme sur les affiches), hors de la galerie ; s'il est vide, la première photo sur scène recadrée.
   Les photos de candidature (table `photos`) ne sont jamais publiées.
 - Les photos sur scène ont leur propre table (elles ne comptent pas dans la limite de 3 photos de
   candidature), mêmes contrôles (type vérifié sur les octets, 10 Mo max), limite raisonnable par talk (12).
@@ -87,6 +89,19 @@ de la fiche (« Sur le site »). La coach le remplit après avoir eu l'accord de
 - **Bilingue** : pour chaque champ FR/EN, si la version de la langue affichée est vide, le site montre l'autre.
 - Repasser une fiche hors de « Jour J » la retire du site (même si l'interrupteur reste activé).
 - Une fiche publiée sans témoignage apparaît dans Talks, pas dans les témoignages de l'accueil.
+
+**Décisions prises après relecture (choix du constructeur, à vérifier par la propriétaire) :**
+- **Un talk = une speaker + un événement.** Les données publiques (champs ci-dessus, portrait, photos)
+  vivent dans une table de talks rattachée à la fiche *et* à l'événement (`devfest_events.id`), pas sur la
+  fiche elle-même : une speaker qui revient (IWD 2027, etc.) aura un second talk, avec sa page et ses photos.
+  Pour cette livraison, la fiche n'a qu'un talk, celui de son événement à « Jour J ». Les adresses portent
+  l'identifiant du talk.
+- **L'événement d'un talk vient du calendrier.** Un talk ne peut être publié que si son événement existe dans
+  Admin → Événements (nom, date). Une scène hors calendrier (TEDx, autre conférence) s'ajoute d'abord comme
+  événement. Le bloc « Sur le site » le dit à la coach quand l'événement de la fiche est introuvable.
+- **Pas d'exclusion de fiches** des chiffres : la propriétaire a confirmé que son « 13 » était une estimation.
+- **Langue des aperçus de partage** : celle de la visite (français par défaut pour les robots) ; pas
+  d'adresse par langue dans cette livraison.
 
 ## 3. Sur l'accueil : les témoignages
 
@@ -100,12 +115,12 @@ Le témoignage est coupé à une longueur lisible sur la carte, entier sur la pa
 **`/talks`** : cartes (portrait, nom public, ligne de présentation, titre, événement, date), regroupées par
 événement, du plus récent au plus ancien. Chaque carte mène à la page du talk.
 
-**`/talks/[id]`** (adresse lisible, par ex. `/talks/14-sandra-macheu`, l'identifiant faisant foi) : portrait,
+**`/talks/[id]`** (adresse lisible, par ex. `/talks/3-sandra-macheu`, l'identifiant du talk faisant foi) : portrait,
 nom public, ligne de présentation, titre, événement et date, résumé public, témoignage, galerie des photos
 sur scène (agrandissement au clic). Lien retour vers `/talks`. Une fiche non publiée ou plus à « Jour J »
 donne une page introuvable (404), comme une adresse qui n'existe pas.
 
-**Photos publiques** : servies par une route qui ne sert **que** les photos sur scène d'une fiche publiée
+**Photos publiques** : servies par une route qui ne sert **que** le portrait et les photos sur scène d'un talk publié
 à « Jour J » (404 sinon), avec cache. Les photos de candidature restent derrière l'admin.
 
 Lien « Talks » dans le menu du site. FR et EN pour tous les textes de l'interface. Titres et descriptions
@@ -127,6 +142,6 @@ retenue », `application_state` = retenue pour les 7, 24 calls en notes datées.
 
 ## Laissé au constructeur
 
-Mise en page dans la charte de l'accueil (`landing.css`, maquette de l'option B), forme exacte des tables
+Mise en page dans la charte de l'accueil (`landing.css` ; option B décrite en section 1, la maquette n'est pas dans le dépôt), forme exacte des tables
 (une migration additive `0018`), compression ou redimensionnement des photos servies, agrandissement des
 photos, tests des règles de comptage et de visibilité sur une base de test.
