@@ -168,3 +168,19 @@ test('publicTalk in English for the talk page; null for an unpublished talk', { 
   const t = await talks.publicTalk(talkId, 'en');
   assert.deepEqual({ tagline: t.tagline, testimonial: t.testimonial, summary: t.summary }, { tagline: 'Student', testimonial: 'Great.', summary: 'Résumé public' });
 });
+
+test('a talk stays reachable from its fiche (and can be unpublished) after its event is renamed', { skip }, async () => {
+  await clean();
+  const id = await candidate({ city: 'autre' });
+  await raw`update candidates set city_other = 'DevFest Douala 2026' where id = ${id}`;
+  const { talkId } = await talks.saveTalk(id, fields());
+  await raw`update devfest_events set title = 'DevFest Douala 2026 · Édition 1' where id = ${dla}`;
+  const r = await talks.talkForFiche(id);
+  assert.equal(r.refusal, null);
+  assert.equal(r.talk?.id, talkId);
+  assert.equal(r.event?.id, dla);
+  const off = await talks.saveTalk(id, fields({ published: false }));
+  assert.deepEqual(off, { ok: true, talkId });
+  assert.deepEqual(await talks.publicTalks('fr'), []);
+  await raw`update devfest_events set title = 'DevFest Douala 2026' where id = ${dla}`;
+});

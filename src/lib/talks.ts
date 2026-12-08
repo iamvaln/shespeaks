@@ -52,10 +52,14 @@ export const NO_EVENT = 'Son événement n’est pas dans le calendrier : ajoute
 export async function talkForFiche(candidateId: number): Promise<{ talk: Talk | null; event: EventRow | null; candidate: Candidate | null; refusal: string | null }> {
   const candidate = (await getCandidate(candidateId)) ?? null;
   if (!candidate) return { talk: null, event: null, candidate, refusal: 'Fiche introuvable.' };
-  const event = findEvent(candidate, await listEvents());
+  const events = await listEvents();
+  // a talk already saved keeps its event, even when the event was renamed since (her « Autre » text no longer matches): the coach must
+  // always be able to reach it, if only to unpublish it
+  const saved = (await get<Talk>('SELECT * FROM talks WHERE candidate_id = ? ORDER BY id LIMIT 1', candidateId)) ?? null;
+  const event = (saved && events.find((e) => e.id === saved.event_id)) || findEvent(candidate, events);
   if (candidate.status !== 'jour_j') return { talk: null, event, candidate, refusal: NOT_ON_STAGE };
   if (!event) return { talk: null, event: null, candidate, refusal: NO_EVENT };
-  const talk = (await get<Talk>('SELECT * FROM talks WHERE candidate_id = ? AND event_id = ?', candidateId, event.id)) ?? null;
+  const talk = saved && saved.event_id === event.id ? saved : null;
   return { talk, event, candidate, refusal: null };
 }
 
