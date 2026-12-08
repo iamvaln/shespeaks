@@ -153,3 +153,10 @@ test('a stored photo has no metadata (EXIF, GPS) and is at most 1600 px, upright
   const fake = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), crypto.randomBytes(64)]);
   assert.equal((await tp.addTalkPhoto(t.id, fake, { portrait: false })).error, 'bad_type');
 });
+
+test('an image bigger than 60 million pixels is refused before it is decoded (a light file can hide a huge image)', { skip }, async () => {
+  const t = await talk();
+  const bomb = await sharp({ create: { width: 8000, height: 7600, channels: 3, background: '#fff' } }).jpeg({ quality: 10 }).toBuffer();
+  assert.ok(bomb.length < 10 * 1024 * 1024, 'light enough to pass the 10 Mo check');
+  assert.equal((await tp.addTalkPhoto(t.id, bomb, { portrait: false })).error, 'bad_type');
+});
