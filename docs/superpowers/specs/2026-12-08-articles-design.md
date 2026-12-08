@@ -17,7 +17,7 @@ partage amène des visiteurs sur la plateforme (où ils voient aussi les chiffre
 - La coach écrit un article dans l'admin, dans **une** langue (français ou anglais), avec des images au fil du texte.
 - L'IA propose la traduction dans l'autre langue ; la coach la relit, la corrige et l'enregistre.
 - Une page publique par article, une page qui les liste, et une carte « À lire » du dernier article sur l'accueil.
-- Un lien partagé sur LinkedIn ou WhatsApp affiche le titre, le chapô et l'image de couverture.
+- Un lien partagé sur LinkedIn ou WhatsApp affiche le titre, le chapô et une image de l'article quand il en a une.
 
 ## Hors périmètre
 
@@ -151,7 +151,7 @@ et un avertissement côté admin. Les liens externes s'ouvrent dans la même fen
 - Ce qui compte comme une langue « écrite » (titre, chapô et corps ensemble, jamais un mélange champ par champ).
 - Les limites de la traduction (fréquence, délai, jetons) et le téléversement par une route d'API comme les photos des talks (les
   actions serveur sont limitées à 2 Mo).
-- Ce qui se passe si on supprime la couverture d'un article publié, et si la langue d'origine peut changer après la création.
+- Si la langue d'origine peut changer après la création.
 
 - Le découpage exact des fichiers, le nom des tables et colonnes, la migration 0019.
 - La mise en commun du traitement d'image entre talks et articles.
