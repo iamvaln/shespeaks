@@ -1,12 +1,29 @@
 // Stage photos of a talk: a gallery and one portrait kept out of it, stored under talks/<talk id>/ in the uploads storage (backed up with
 // the rest). Same checks as candidacy photos (type read from the bytes, 10 Mo). Public only while the talk is (PUBLIC_TALK_WHERE).
 import crypto from 'node:crypto';
+import sharp from 'sharp';
 import { all, get, insert, run, tx } from './db.ts';
-import { dims, MAX_BYTES, sniff, type PhotoError } from './photos.ts';
+import { MAX_BYTES, sniff, type PhotoError } from './photos.ts';
 import { putObject, removeObject } from './storage.ts';
 import { PUBLIC_TALK_WHERE } from './talks.ts';
 
 export const MAX_TALK_PHOTOS = 12;
+/** Longest side of a stored photo: sharp on a phone or a laptop, light enough for mobile data. */
+export const MAX_SIDE = 1600;
+
+/**
+ * What is stored and served: re-encoded as JPEG, turned upright, at most MAX_SIDE px, and without any metadata (a phone photo carries
+ * the place it was taken). Null when the bytes are not a readable image.
+ */
+async function forPublic(data: Buffer): Promise<{ data: Buffer; width: number; height: number } | null> {
+  try {
+    const { data: out, info } = await sharp(data).rotate().resize({ width: MAX_SIDE, height: MAX_SIDE, fit: 'inside', withoutEnlargement: true })
+      .flatten({ background: '#ffffff' }).jpeg({ quality: 82, mozjpeg: true }).toBuffer({ resolveWithObject: true });
+    return { data: out, width: info.width, height: info.height };
+  } catch {
+    return null;
+  }
+}
 
 export interface TalkPhoto {
   id: number; talk_id: number; filename: string; mime: string; size: number;
@@ -22,16 +39,17 @@ export async function addTalkPhoto(talkId: number, data: Buffer, opts: { portrai
     const n = (await get<{ n: number }>('SELECT COUNT(*)::int AS n FROM talk_photos WHERE talk_id = ? AND is_portrait = 0', talkId))!.n;
     if (n >= MAX_TALK_PHOTOS) return { error: 'too_many' };
   }
-  const filename = `talks/${talkId}/${crypto.randomUUID()}.${kind.ext}`;
-  await putObject(filename, data, kind.mime);
-  const d = dims(data, kind.mime);
+  const img = await forPublic(data);
+  if (!img) return { error: 'bad_type' };
+  const filename = `talks/${talkId}/${crypto.randomUUID()}.jpg`;
+  await putObject(filename, img.data, 'image/jpeg');
   const old = opts.portrait ? await all<TalkPhoto>('SELECT * FROM talk_photos WHERE talk_id = ? AND is_portrait = 1', talkId) : [];
   const id = await tx(async () => {
     if (opts.portrait) await run('DELETE FROM talk_photos WHERE talk_id = ? AND is_portrait = 1', talkId);
     return insert(
       `INSERT INTO talk_photos (talk_id, filename, mime, size, width, height, position, is_portrait)
        VALUES (?, ?, ?, ?, ?, ?, (SELECT COALESCE(MAX(position), 0) + 1 FROM talk_photos WHERE talk_id = ?), ?)`,
-      talkId, filename, kind.mime, data.length, d?.width ?? null, d?.height ?? null, talkId, opts.portrait ? 1 : 0,
+      talkId, filename, 'image/jpeg', img.data.length, img.width, img.height, talkId, opts.portrait ? 1 : 0,
     );
   });
   for (const p of old) await removeObject(p.filename);
