@@ -104,5 +104,5 @@ test('share preview of a talk: absolute portrait URL on the public address, desc
   assert.equal(long.charAt(m.description.length - 1), ' ', 'the next character in the source is a space');
   const short = shareMeta({ title: 'T', name: 'N', summary: null, testimonial: 'Merci.', portraitId: null }, 'https://x.org');
   assert.equal(short.description, 'Merci.');
-  assert.equal(short.openGraph.images, undefined);
+  assert.deepEqual(short.openGraph.images, ['https://x.org/og/shespeaks.jpg'], 'no portrait: the site default image');
 });

@@ -69,7 +69,7 @@ export function talkIdFromSlug(slug: string): number | null {
 }
 
 /** Cuts a text at most `max` characters long, between two words, with an ellipsis when something was left out. */
-function clip(text: string, max: number): string {
+export function clip(text: string, max: number): string {
   const t = text.replace(/\s+/g, ' ').trim();
   if (t.length <= max) return t;
   const cut = t.slice(0, max - 1);
@@ -81,9 +81,13 @@ function clip(text: string, max: number): string {
  * Title, description and image of a talk page when its link is shared (WhatsApp, LinkedIn). The portrait URL is absolute on the public
  * address: a relative one would be resolved against the server's own localhost and show no image.
  */
+/** The site's share image, for any page without one of its own (a static file, 1200 × 630). */
+export const DEFAULT_SHARE_IMAGE = '/og/shespeaks.jpg';
+
 export function shareMeta(t: { title: string; name: string; summary: string | null; testimonial: string | null; portraitId: number | null }, appUrl: string) {
   const title = `${t.title} · ${t.name}`;
   const description = clip(t.summary ?? t.testimonial ?? '', 160);
-  const images = t.portraitId ? [`${appUrl.replace(/\/+$/, '')}/api/talk-photos/${t.portraitId}`] : undefined;
+  const base = appUrl.replace(/\/+$/, '');
+  const images = [t.portraitId ? `${base}/api/talk-photos/${t.portraitId}` : `${base}${DEFAULT_SHARE_IMAGE}`];
   return { title: { absolute: `${title} · SheSpeaks` }, description, openGraph: { title, description, images } };
 }
