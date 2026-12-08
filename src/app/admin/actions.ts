@@ -19,6 +19,8 @@ import { exchangeLock, LOCK_MESSAGE, markHandled, mayChooseTrack, tracksWriteRef
 import { pitchToSave } from '@/lib/journey';
 import { postMessage } from '@/lib/messages';
 import { isoOrNull } from '@/lib/dates';
+import { saveTalk } from '@/lib/talks';
+import { deleteTalkPhoto, moveTalkPhoto } from '@/lib/talk-photos';
 
 const str = (f: FormData, k: string) => String(f.get(k) ?? '').trim();
 const num = (f: FormData, k: string) => Number(f.get(k));
@@ -63,7 +65,7 @@ export async function logoutAction() {
 
 // ---- candidate ---------------------------------------------------------------
 // A fiche has tabs (?tab=…); an action sends the coach back to the tab she was on.
-const TABS = ['reponses', 'pistes', 'notes', 'photos', 'plan'];
+const TABS = ['reponses', 'pistes', 'notes', 'photos', 'plan', 'site'];
 const cpath = (id: number, tab = '') => `/admin/candidates/${id}${TABS.includes(tab) ? `?tab=${tab}` : ''}`;
 
 /**
@@ -432,4 +434,35 @@ export async function messageAction(f: FormData) {
   const raw = str(f, 'proposal_id');
   const r = await postMessage({ candidateId: id, author: 'coach', coachId: coach.id, proposalId: raw ? Number(raw) : null, body: String(f.get('body') ?? '') });
   return r.ok ? reply(f, cpath(id), 'Message envoyé : elle est prévenue par email') : r.error === 'Candidate introuvable' ? back('/admin/candidates', r.error, true) : reply(f, cpath(id), r.error, true);
+}
+
+// ---- « Sur le site »: her talk on the public site --------------------------------
+/** The public pages read the database on every visit; the fiche is refreshed by reply(). */
+const refreshPublic = () => { revalidatePath('/'); revalidatePath('/talks', 'layout'); };
+
+export async function saveTalkAction(f: FormData) {
+  await requireCoach();
+  const id = num(f, 'id');
+  const r = await saveTalk(id, {
+    published: f.get('published') === '1', public_name: oneLine(str(f, 'public_name')),
+    tagline_fr: oneLine(str(f, 'tagline_fr')), tagline_en: oneLine(str(f, 'tagline_en')),
+    summary_fr: str(f, 'summary_fr'), summary_en: str(f, 'summary_en'), testimonial_fr: str(f, 'testimonial_fr'), testimonial_en: str(f, 'testimonial_en'),
+  });
+  if (!r.ok) return reply(f, cpath(id, 'site'), r.msg, true);
+  refreshPublic();
+  return reply(f, cpath(id, 'site'), f.get('published') === '1' ? 'Enregistré : son talk est sur le site' : 'Enregistré (pas publié)');
+}
+
+export async function talkPhotoAction(f: FormData) {
+  await requireCoach();
+  const id = num(f, 'id');
+  const talkId = num(f, 'talk_id');
+  const photoId = num(f, 'photo_id');
+  if (!(await get('SELECT 1 FROM talks WHERE id = ? AND candidate_id = ?', talkId, id))) return reply(f, cpath(id, 'site'), 'Talk introuvable', true);
+  const op = str(f, 'op');
+  if (op === 'delete') await deleteTalkPhoto(talkId, photoId);
+  else if (op === 'up' || op === 'down') await moveTalkPhoto(talkId, photoId, op === 'up' ? -1 : 1);
+  else return reply(f, cpath(id, 'site'), 'Action inconnue', true);
+  refreshPublic();
+  return reply(f, cpath(id, 'site'), op === 'delete' ? 'Photo retirée' : 'Ordre enregistré');
 }

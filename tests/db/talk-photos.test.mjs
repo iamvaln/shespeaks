@@ -120,3 +120,15 @@ test('a photo is public only while its talk is: published, at « Jour J »; a ca
   assert.equal(await tp.publicPhoto(candidacyPhoto), null);
   assert.equal(await tp.publicPhoto(999999), null);
 });
+
+test('a signed-in coach sees every stage photo (to check them before publishing); the public only those of public talks', { skip }, async () => {
+  const t = await talk();
+  await raw`update talks set published = 0 where id = ${t.id}`;
+  const { id } = await tp.addTalkPhoto(t.id, JPG(), { portrait: false });
+  assert.equal(await tp.viewablePhoto(id, false), null);
+  const forCoach = await tp.viewablePhoto(id, true);
+  assert.deepEqual({ id: forCoach.photo.id, isPublic: forCoach.isPublic }, { id, isPublic: false });
+  await raw`update talks set published = 1 where id = ${t.id}`;
+  assert.equal((await tp.viewablePhoto(id, false)).isPublic, true);
+  assert.equal(await tp.viewablePhoto(424242, true), null);
+});
