@@ -10,6 +10,9 @@ import { admission } from '@/lib/admission';
 import { getSetting } from '@/lib/db';
 import { fmtDate } from '@/lib/i18n';
 import { isoOrNull, todayIso } from '@/lib/dates';
+import { homeTestimonials, loadFigures } from '@/lib/talks';
+import { ProofBand } from '@/components/ProofBand';
+import { Voices } from '@/components/Voices';
 
 export const dynamic = 'force-dynamic';
 export async function generateMetadata(): Promise<Metadata> {
@@ -58,7 +61,9 @@ export default async function Home() {
     : c ? { href: '/interet', label: d.hero.resume, short: d.hero.resumeShort }
     : { href: '/interet', label: d.hero.cta, short: d.hero.ctaShort };
   const deadlineNote = !c?.completed_at && gate.open && interestDeadline && interestDeadline >= todayIso() ? (interestDeadline === todayIso() ? closedText.lastDay : closedText.openUntil(fmtDate(interestDeadline, locale))) : null;
-  const navLinks: [string, string][] = [['#qui', d.nav.who], ['#comment', d.nav.how], ['#formats', d.nav.formats], ['#faq', d.nav.faq]];
+  const navLinks: [string, string][] = [['#qui', d.nav.who], ['#comment', d.nav.how], ['#formats', d.nav.formats], ['#faq', d.nav.faq], ['/talks', d.nav.talks]];
+  // the proof of activity: never an error page because of it (loadFigures already answers null when the database fails)
+  const [figures, voices] = await Promise.all([loadFigures(), homeTestimonials(locale).catch(() => [])]);
 
   return (
     <div className="landing-refresh" data-theme="clair">
@@ -87,6 +92,10 @@ export default async function Home() {
             </div>
           </div>
         </section>
+
+        {/* ---------- Proof of activity ---------- */}
+        <ProofBand figures={figures} locale={locale} />
+        <Voices talks={voices} locale={locale} />
 
         {/* ---------- Formats ---------- */}
         <section id="formats" className="lp-section lp-formats" aria-labelledby="h-formats">

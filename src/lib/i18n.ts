@@ -43,7 +43,7 @@ const fr = {
   home: {
     metaTitle: 'SheSpeaks · Prends la parole sur les scènes de la tech',
     metaDescription: 'SheSpeaks accompagne les jeunes professionnelles et les étudiantes de la tech pour qu’elles prennent la parole lors des événements tech.',
-    nav: { events: 'Événements', who: 'Qui peut participer', how: 'Comment ça marche', formats: 'Formats', join: 'Comment participer', faq: 'Questions', skip: 'Aller au contenu', sections: 'Sections' },
+    nav: { events: 'Événements', who: 'Qui peut participer', how: 'Comment ça marche', formats: 'Formats', join: 'Comment participer', faq: 'Questions', talks: 'Talks', skip: 'Aller au contenu', sections: 'Sections' },
     hero: {
       eyebrow: 'Accompagner la nouvelle génération de femmes speakers',
       h1: 'Prends la parole sur les scènes de la tech.',
@@ -123,6 +123,22 @@ const fr = {
         ['Jour J', 'Prends la parole avec confiance lors de l’événement.'],
       ],
       note: 'Tu cherches encore ton sujet, tu as un domaine, un sujet précis ou une proposition déjà rédigée ? Le formulaire s’adapte à ton point de départ.',
+    },
+    proof: {
+      eyebrow: 'Ce qu’on a déjà fait',
+      title: (n: number): string => `${n} femme${n > 1 ? 's' : ''} préparée${n > 1 ? 's' : ''} par SheSpeaks ${n > 1 ? 'sont' : 'est'} déjà montée${n > 1 ? 's' : ''} sur scène`,
+      figures: [
+        ['postulantes', 'ont envoyé leur intérêt'],
+        ['candidatures envoyées', 'sujet préparé et soumis aux organisateurs'],
+        ['retenues', 'par les organisateurs'],
+        ['sur scène', 'ont présenté leur talk'],
+      ] as [string, string][],
+      events: (n: number): string => `Sur ${n} événement${n > 1 ? 's' : ''} :`,
+    },
+    voices: {
+      eyebrow: 'Elles racontent',
+      title: 'Ce qu’elles retiennent de leur talk',
+      all: 'Voir tous les talks',
     },
     quote: {
       text: 'Les femmes sont encore rares sur les scènes et les panels tech. Je mets mon expérience au service des jeunes femmes pour qu’elles partagent davantage leur savoir-faire.',
@@ -350,7 +366,7 @@ const en: Dict = {
   home: {
     metaTitle: 'SheSpeaks · Take the floor on tech stages',
     metaDescription: 'SheSpeaks supports young professionals and students in tech so they take the floor at tech events.',
-    nav: { events: 'Events', who: 'Who can join', how: 'How it works', formats: 'Formats', join: 'How to join', faq: 'Questions', skip: 'Skip to content', sections: 'Sections' },
+    nav: { events: 'Events', who: 'Who can join', how: 'How it works', formats: 'Formats', join: 'How to join', faq: 'Questions', talks: 'Talks', skip: 'Skip to content', sections: 'Sections' },
     hero: {
       eyebrow: 'Supporting the next generation of women speakers',
       h1: 'Take the floor on tech stages.',
@@ -430,6 +446,22 @@ const en: Dict = {
         ['Talk day', 'Take the floor with confidence at the event.'],
       ],
       note: 'Still looking for a topic, have a field, a specific topic or a written proposal? The form adapts to where you are.',
+    },
+    proof: {
+      eyebrow: 'What we have done so far',
+      title: (n: number): string => `${n} ${n > 1 ? 'women' : 'woman'} prepared by SheSpeaks ${n > 1 ? 'have' : 'has'} already taken the stage`,
+      figures: [
+        ['applicants', 'sent their interest'],
+        ['applications sent', 'topic prepared and submitted to the organisers'],
+        ['selected', 'by the organisers'],
+        ['on stage', 'gave their talk'],
+      ] as [string, string][],
+      events: (n: number): string => (n > 1 ? `Across ${n} events:` : `At ${n} event:`),
+    },
+    voices: {
+      eyebrow: 'In their words',
+      title: 'What they take away from their talk',
+      all: 'See all talks',
     },
     quote: {
       text: 'Women are still rare on tech stages and panels. I’m putting my experience to work so more young women can share their expertise.',

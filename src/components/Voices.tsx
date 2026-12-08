@@ -1,0 +1,38 @@
+// The speakers' testimonials on the home page: the most recent public talks that have one, each card leading to its talk page.
+import Link from 'next/link';
+import type { PublicTalk } from '@/lib/talks';
+import type { Locale } from '@/lib/questions';
+import { t } from '@/lib/i18n';
+import { Icon } from './LandingIcons';
+
+export function Voices({ talks, locale }: { talks: PublicTalk[]; locale: Locale }) {
+  if (!talks.length) return null;
+  const d = t(locale).home.voices;
+  return (
+    <section className="lp-section lp-voices" aria-labelledby="h-voices">
+      <div className="lp-wrap">
+        <div className="lp-head">
+          <div>
+            <p className="lp-eyebrow">{d.eyebrow}</p>
+            <h2 id="h-voices" className="lp-h2">{d.title}</h2>
+          </div>
+          <Link className="lp-link" href="/talks">{d.all} <Icon name="arrow" size={16} /></Link>
+        </div>
+        <ul className="lp-voices-list">
+          {talks.map((x) => (
+            <li key={x.id} className="lp-voice">
+              <Link href={`/talks/${x.slug}`} className="lp-voice-link">
+                <blockquote><p>{x.testimonial}</p></blockquote>
+                <div className="lp-voice-who">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  {x.portraitId ? <img src={`/api/talk-photos/${x.portraitId}`} alt="" width={56} height={56} loading="lazy" decoding="async" /> : <span className="lp-voice-ph" aria-hidden="true" />}
+                  <span><strong>{x.name}</strong><span>{x.title}</span><span className="lp-voice-ev">{x.event.name}</span></span>
+                </div>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </section>
+  );
+}
