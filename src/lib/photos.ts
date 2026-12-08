@@ -7,7 +7,7 @@ import { createUploadTarget, getObject, putObject, removeObject, storageMode } f
 export const MAX_PHOTOS = 3;
 export const MAX_BYTES = 10 * 1024 * 1024;
 
-function dims(buf: Buffer, mime: string): { width: number; height: number } | null {
+export function dims(buf: Buffer, mime: string): { width: number; height: number } | null {
   try {
     if (mime === 'image/png') return { width: buf.readUInt32BE(16), height: buf.readUInt32BE(20) };
     let i = 2; // JPEG: walk segments to the first SOFn marker
@@ -30,7 +30,7 @@ export type PhotoError = 'too_many' | 'too_big' | 'bad_type' | 'empty' | 'bad_pa
 
 const countOf = async (candidateId: number) => (await get<{ c: number }>('SELECT COUNT(*)::int AS c FROM photos WHERE candidate_id=?', candidateId))!.c;
 
-function sniff(data: Buffer): { mime: string; ext: string } | null {
+export function sniff(data: Buffer): { mime: string; ext: string } | null {
   const isPng = data.length > 24 && data.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
   const isJpg = data.length > 4 && data[0] === 0xff && data[1] === 0xd8 && data[2] === 0xff;
   return isPng ? { mime: 'image/png', ext: 'png' } : isJpg ? { mime: 'image/jpeg', ext: 'jpg' } : null;
