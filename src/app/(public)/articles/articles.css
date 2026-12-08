@@ -20,8 +20,8 @@
 /* public pages, inside .landing-refresh */
 .ar-page { display: grid; gap: 18px; }
 .ar-empty { margin: 12px 0 0; font-size: 16px; color: var(--lp-soft); }
-.ar-cards { list-style: none; margin: 18px 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 20px; }
-.ar-card { display: flex; flex-direction: column; height: 100%; border: 1px solid var(--lp-line); border-radius: 16px; overflow: hidden; background: #fff; color: var(--lp-navy); text-decoration: none; }
+.ar-cards { list-style: none; margin: 18px 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 20px; align-items: start; } /* each card its own height: a card without cover is never stretched into an empty frame */
+.ar-card { display: flex; flex-direction: column; border: 1px solid var(--lp-line); border-radius: 16px; overflow: hidden; background: #fff; color: var(--lp-navy); text-decoration: none; }
 .ar-card:hover { border-color: var(--lp-orange); }
 .ar-card img { display: block; width: 100%; aspect-ratio: 1200 / 630; object-fit: cover; background: var(--lp-band); }
 .ar-card-body { display: grid; gap: 8px; padding: 18px 20px 20px; }
@@ -32,7 +32,7 @@
 
 .ar-article { max-width: 760px; }
 .ar-draft { margin: 0; padding: 10px 14px; border-radius: 10px; background: #FFF4E5; border: 1px solid #F5A524; font-weight: 600; color: #7A4300; }
-.ar-cover { display: block; width: 100%; height: auto; border-radius: 16px; background: var(--lp-band); }
+.ar-cover { display: block; width: 100%; height: auto; aspect-ratio: 1200 / 630; object-fit: cover; border-radius: 16px; background: var(--lp-band); } /* the shape of the cards and of the share preview, whatever the photo */
 .ar-head { display: grid; gap: 10px; }
 .ar-head .lp-h2-lg { max-width: none; }
 .ar-article .ar-lead { margin: 0; font-size: 20px; color: var(--lp-soft); }
@@ -42,7 +42,8 @@
 /* the home page's « À lire » card */
 .lp-read-card { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); border: 1px solid var(--lp-line); border-radius: 18px; overflow: hidden; background: #fff; color: var(--lp-navy); text-decoration: none; }
 .lp-read-card:hover { border-color: var(--lp-orange); }
-.lp-read-card img { display: block; width: 100%; height: 100%; min-height: 220px; object-fit: cover; background: var(--lp-band); }
+.lp-read-media { position: relative; min-height: 280px; background: var(--lp-band); }
+.lp-read-media img { position: absolute; inset: 0; display: block; width: 100%; height: 100%; object-fit: cover; }
 .lp-read-card.is-text { grid-template-columns: 1fr; border-left: 6px solid var(--lp-orange); }
 .lp-read-body { display: grid; align-content: center; gap: 10px; padding: 28px 32px; }
 .lp-read-title { margin: 0; font-size: clamp(22px, 2.2vw, 30px); line-height: 1.2; font-weight: 800; }
@@ -50,7 +51,7 @@
 .lp-read-cta { display: inline-flex; align-items: center; gap: 8px; font-weight: 700; color: var(--lp-orange-ink); }
 @media (max-width: 760px) {
   .lp-read-card { grid-template-columns: 1fr; }
-  .lp-read-card img { min-height: 0; aspect-ratio: 1200 / 630; height: auto; }
+  .lp-read-media { min-height: 0; aspect-ratio: 1200 / 630; }
   .lp-read-body { padding: 20px; }
 }
 

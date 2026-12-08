@@ -44,3 +44,20 @@ test('full-size photo: its name says which one, in French and English', () => {
   assert.equal(plain(DICT.fr.talks.photo(2, 5)), 'Photo 2 sur 5');
   assert.equal(DICT.en.talks.photo(2, 5), 'Photo 2 of 5');
 });
+
+test('articles: the « À lire » card and the articles pages, in French and English', () => {
+  assert.deepEqual([DICT.fr.home.read.eyebrow, plain(DICT.fr.home.read.cta)], ['À lire', 'Lire l’article']);
+  assert.deepEqual([DICT.en.home.read.eyebrow, DICT.en.home.read.cta], ['Read', 'Read the article']);
+  const fr = DICT.fr.articles;
+  const en = DICT.en.articles;
+  assert.equal(fr.title, 'Articles');
+  assert.equal(en.title, 'Articles');
+  assert.equal(plain(fr.lead), 'Ce que SheSpeaks raconte de ses éditions et de ses speakeuses.');
+  assert.equal(en.lead, 'What SheSpeaks has to say about its editions and its speakers.');
+  assert.equal(plain(fr.empty), 'Les premiers articles arrivent bientôt.');
+  assert.equal(en.empty, 'The first articles are coming soon.');
+  assert.deepEqual([plain(fr.by), en.by], ['L’équipe SheSpeaks', 'The SheSpeaks team']);
+  assert.deepEqual([fr.inOther.fr, fr.inOther.en, en.inOther.fr, en.inOther.en], ['Article en français', 'Article en anglais', 'Article in French', 'Article in English']);
+  assert.deepEqual([fr.back, en.back], ['Tous les articles', 'All articles']);
+  assert.deepEqual([DICT.fr.home.nav.articles, DICT.en.home.nav.articles], ['Articles', 'Articles']);
+});
