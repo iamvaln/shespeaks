@@ -190,3 +190,12 @@ test('address changes use their own counters: they do not use up the starts of t
   for (let i = 0; i < 3; i++) await rl.checkChangeRate('192.0.2.50', 9300 + i);
   for (let i = 0; i < rl.CREATE_MAX_PER_IP; i++) assert.equal((await rl.checkCreateIp('192.0.2.50')).ok, true, `start ${i + 1}`);
 });
+
+test('article translations: twenty a day per coach, an outage gives the press back', { skip }, async () => {
+  for (let i = 0; i < rl.TRANSLATE_MAX_PER_COACH; i++) assert.equal((await rl.checkTranslateRate(91)).ok, true);
+  assert.equal(rl.TRANSLATE_MAX_PER_COACH, 20);
+  assert.equal((await rl.checkTranslateRate(91)).ok, false, 'the twenty-first');
+  assert.equal((await rl.checkTranslateRate(92)).ok, true, 'another coach');
+  await rl.refundTranslateRate(91);
+  assert.equal((await rl.checkTranslateRate(91)).ok, true, 'given back once');
+});

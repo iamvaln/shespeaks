@@ -283,14 +283,15 @@ export function parseSuggestions(raw: string, refs: Refs, existingTitles: string
 
 // ---- the call ---------------------------------------------------------------------------------------------------------
 
-async function defaultClient(): Promise<AiClient> {
+async function defaultClient(timeoutMs = TIMEOUT_MS): Promise<AiClient> {
   const { default: Anthropic } = await import('@anthropic-ai/sdk'); // loaded only when a coach asks: the rest of the site never pays for it
-  return new Anthropic({ timeout: TIMEOUT_MS, maxRetries: 0 }) as unknown as AiClient;
+  // a non-streamed answer sends its headers only once complete: the client's timeout must cover the whole call
+  return new Anthropic({ timeout: timeoutMs, maxRetries: 0 }) as unknown as AiClient;
 }
 
 /** What a provider call gives back before any parsing: the model's text, or a failure reason (never throws). */
 export type RawCall = { ok: true; text: string; model: string; inputTokens: number; outputTokens: number } | { ok: false; reason: AiFailure; detail?: string };
-export type ModelRequest = { system: string; user: string; schema: Record<string, unknown> };
+export type ModelRequest = { system: string; user: string; schema: Record<string, unknown>; /** output budget, thinking included; MAX_TOKENS when absent */ maxTokens?: number };
 
 /** One request to Claude with a strict JSON schema. */
 export async function callClaude(req: ModelRequest, client?: AiClient, timeoutMs = TIMEOUT_MS): Promise<RawCall> {
@@ -298,10 +299,10 @@ export async function callClaude(req: ModelRequest, client?: AiClient, timeoutMs
   // The SDK's own timeout covers the wait for the response headers only: this signal bounds the whole call, body included.
   const signal = AbortSignal.timeout(timeoutMs);
   try {
-    const c = client ?? (await defaultClient());
+    const c = client ?? (await defaultClient(timeoutMs));
     const res = await c.messages.create({
       model: AI_MODEL,
-      max_tokens: MAX_TOKENS,
+      max_tokens: req.maxTokens ?? MAX_TOKENS,
       system: req.system,
       messages: [{ role: 'user', content: req.user }],
       // thinking is left to the model (adaptive, the only mode on this model besides « between_tools »); effort `low`: a short creative task
@@ -368,7 +369,7 @@ export async function callOpenAI(req: ModelRequest, fetchFn?: FetchLike, timeout
         model,
         instructions: req.system,
         input: req.user,
-        max_output_tokens: MAX_TOKENS, // reasoning tokens count too
+        max_output_tokens: req.maxTokens ?? MAX_TOKENS, // reasoning tokens count too
         reasoning: { effort: 'low' }, // a short creative task, as for Claude
         text: { format: { type: 'json_schema', name: 'suggestions', schema: req.schema, strict: true } },
       }),
