@@ -22,9 +22,9 @@ async function load(slug: string) {
 }
 
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
-  const { talk } = await load((await params).slug);
+  const { talk, locale } = await load((await params).slug);
   if (!talk) return {};
-  return shareMeta(talk, appUrl());
+  return shareMeta(talk, appUrl(), locale);
 }
 
 export default async function TalkPage({ params }: { params: Promise<{ slug: string }> }) {

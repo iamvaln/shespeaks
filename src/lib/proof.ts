@@ -77,17 +77,18 @@ export function clip(text: string, max: number): string {
   return `${(space > 0 ? cut.slice(0, space) : cut).trimEnd()}…`;
 }
 
+/** The site's share image, in the page's language, for any page without one of its own (static files, 1200 × 630, scripts/og-image.mjs). */
+export const defaultShareImage = (locale: Locale): string => (locale === 'en' ? '/og/shespeaks-en.jpg' : '/og/shespeaks.jpg');
+
 /**
  * Title, description and image of a talk page when its link is shared (WhatsApp, LinkedIn). The portrait URL is absolute on the public
  * address: a relative one would be resolved against the server's own localhost and show no image.
  */
-/** The site's share image, for any page without one of its own (a static file, 1200 × 630). */
-export const DEFAULT_SHARE_IMAGE = '/og/shespeaks.jpg';
 
-export function shareMeta(t: { title: string; name: string; summary: string | null; testimonial: string | null; portraitId: number | null }, appUrl: string) {
+export function shareMeta(t: { title: string; name: string; summary: string | null; testimonial: string | null; portraitId: number | null }, appUrl: string, locale: Locale) {
   const title = `${t.title} · ${t.name}`;
   const description = clip(t.summary ?? t.testimonial ?? '', 160);
   const base = appUrl.replace(/\/+$/, '');
-  const images = [t.portraitId ? `${base}/api/talk-photos/${t.portraitId}` : `${base}${DEFAULT_SHARE_IMAGE}`];
+  const images = [t.portraitId ? `${base}/api/talk-photos/${t.portraitId}` : `${base}${defaultShareImage(locale)}`];
   return { title: { absolute: `${title} · SheSpeaks` }, description, openGraph: { title, description, images } };
 }

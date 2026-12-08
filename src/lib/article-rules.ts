@@ -3,10 +3,8 @@
 import crypto from 'node:crypto';
 import type { Metadata } from 'next';
 import type { Locale } from './questions.ts';
-import { clip, DEFAULT_SHARE_IMAGE } from './proof.ts';
+import { clip, defaultShareImage } from './proof.ts';
 import { parseBody } from './article-markup.ts';
-
-export { DEFAULT_SHARE_IMAGE };
 
 export type ArticleText = {
   source_lang: Locale;
@@ -66,7 +64,7 @@ export function articleShareMeta(x: { title: string; lead: string; imageId: numb
     description,
     openGraph: {
       type: 'article', title: x.title, description, locale: x.lang === 'en' ? 'en_US' : 'fr_FR',
-      images: [x.imageId ? `${base}/api/article-photos/${x.imageId}` : `${base}${DEFAULT_SHARE_IMAGE}`],
+      images: [x.imageId ? `${base}/api/article-photos/${x.imageId}` : `${base}${defaultShareImage(x.lang)}`],
     },
     alternates: { canonical: at(x.lang), languages: x.hasOther ? { fr: at('fr'), en: at('en') } : undefined },
   };

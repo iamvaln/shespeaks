@@ -49,7 +49,9 @@ test('share preview of an article: absolute image or the site default, a canonic
   const m = articleShareMeta({ title: 'Bilan', lead, imageId: null, slug: '1-bilan', lang: 'en', hasOther: false }, 'https://x.org/');
   assert.deepEqual(m.title, { absolute: 'Bilan · SheSpeaks' });
   assert.ok(String(m.description).length <= 160 && String(m.description).endsWith('…'));
-  assert.deepEqual((m.openGraph as { images: string[] }).images, ['https://x.org/og/shespeaks.jpg']);
+  assert.deepEqual((m.openGraph as { images: string[] }).images, ['https://x.org/og/shespeaks-en.jpg'], 'an English page: the English default image');
+  const frNoImage = articleShareMeta({ title: 'Bilan', lead, imageId: null, slug: '1-bilan', lang: 'fr', hasOther: false }, 'https://x.org/');
+  assert.deepEqual((frNoImage.openGraph as { images: string[] }).images, ['https://x.org/og/shespeaks.jpg'], 'a French page: the French default image');
   assert.equal(m.alternates?.canonical, 'https://x.org/articles/1-bilan?lang=en');
   assert.equal(m.alternates?.languages, undefined);
   const both = articleShareMeta({ title: 'B', lead: 'L', imageId: 4, slug: '1-b', lang: 'fr', hasOther: true }, 'https://x.org');
