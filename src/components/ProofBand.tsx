@@ -7,7 +7,12 @@ import { t } from '@/lib/i18n';
 export function ProofBand({ figures, locale }: { figures: Figures | null; locale: Locale }) {
   if (!figures) return null;
   const d = t(locale).home.proof;
-  const values = [figures.applicants, figures.sent, figures.selected, figures.onStage];
+  const n = figures.events.length;
+  // the events are a count, not a list of names: it reads the same at 2 and at 20, and never as a DevFest programme (they are on /talks)
+  const stats: [number, string, string][] = [
+    ...d.figures.map(([what, how], i): [number, string, string] => [[figures.applicants, figures.sent, figures.selected, figures.onStage][i], what, how]),
+    ...(n > 0 ? [[n, d.eventsFigure.what(n), d.eventsFigure.how] as [number, string, string]] : []),
+  ];
   return (
     <section className="lp-section lp-proof" data-theme="nuit" aria-labelledby="h-proof">
       <div className="lp-wrap lp-proof-inner">
@@ -16,13 +21,10 @@ export function ProofBand({ figures, locale }: { figures: Figures | null; locale
           <h2 id="h-proof" className="lp-h2">{d.title(figures.onStage)}</h2>
         </div>
         <ul className="lp-proof-stats">
-          {d.figures.map(([what, how], i) => (
-            <li key={what}><span className="lp-proof-num">{values[i]}</span><span className="lp-proof-what">{what}</span><span className="lp-proof-how">{how}</span></li>
+          {stats.map(([value, what, how]) => (
+            <li key={how}><span className="lp-proof-num">{value}</span><span className="lp-proof-what">{what}</span><span className="lp-proof-how">{how}</span></li>
           ))}
         </ul>
-        {figures.events.length > 0 && (
-          <p className="lp-proof-events"><span>{d.events(figures.events.length)}</span>{figures.events.map((e) => <span key={e.id} className="lp-proof-chip">{e.name}</span>)}</p>
-        )}
       </div>
     </section>
   );
