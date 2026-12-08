@@ -78,3 +78,18 @@ test('talk slug: id then the name without accents; the id is what counts', () =>
   assert.equal(talkIdFromSlug('abc'), null);
   assert.equal(talkIdFromSlug('0-x'), null);
 });
+
+test('share preview of a talk: absolute portrait URL on the public address, description cut between words', async () => {
+  const { shareMeta } = await import('../src/lib/proof.ts');
+  const long = 'Un atelier pour créer un flyer professionnel à l’aide d’outils d’IA gratuits et de principes simples de mise en page. Les participants repartent avec un modèle de prompt et une liste de vérification.';
+  const m = shareMeta({ title: 'Flyers', name: 'Sophie', summary: long, testimonial: 'x', portraitId: 7 }, 'https://shespeaks.techiesconnect.org/');
+  assert.deepEqual(m.title, { absolute: 'Flyers · Sophie · SheSpeaks' });
+  assert.deepEqual(m.openGraph.images, ['https://shespeaks.techiesconnect.org/api/talk-photos/7']);
+  assert.ok(m.description.length <= 160);
+  assert.ok(m.description.endsWith('…'));
+  assert.ok(long.startsWith(m.description.slice(0, -1).trimEnd()), 'cut on a word boundary');
+  assert.equal(long.charAt(m.description.length - 1), ' ', 'the next character in the source is a space');
+  const short = shareMeta({ title: 'T', name: 'N', summary: null, testimonial: 'Merci.', portraitId: null }, 'https://x.org');
+  assert.equal(short.description, 'Merci.');
+  assert.equal(short.openGraph.images, undefined);
+});

@@ -57,3 +57,23 @@ export function talkIdFromSlug(slug: string): number | null {
   const id = m ? Number(m[1]) : 0;
   return id > 0 ? id : null;
 }
+
+/** Cuts a text at most `max` characters long, between two words, with an ellipsis when something was left out. */
+function clip(text: string, max: number): string {
+  const t = text.replace(/\s+/g, ' ').trim();
+  if (t.length <= max) return t;
+  const cut = t.slice(0, max - 1);
+  const space = cut.lastIndexOf(' ');
+  return `${(space > 0 ? cut.slice(0, space) : cut).trimEnd()}…`;
+}
+
+/**
+ * Title, description and image of a talk page when its link is shared (WhatsApp, LinkedIn). The portrait URL is absolute on the public
+ * address: a relative one would be resolved against the server's own localhost and show no image.
+ */
+export function shareMeta(t: { title: string; name: string; summary: string | null; testimonial: string | null; portraitId: number | null }, appUrl: string) {
+  const title = `${t.title} · ${t.name}`;
+  const description = clip(t.summary ?? t.testimonial ?? '', 160);
+  const images = t.portraitId ? [`${appUrl.replace(/\/+$/, '')}/api/talk-photos/${t.portraitId}`] : undefined;
+  return { title: { absolute: `${title} · SheSpeaks` }, description, openGraph: { title, description, images } };
+}

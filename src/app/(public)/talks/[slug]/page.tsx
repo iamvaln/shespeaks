@@ -4,7 +4,8 @@ import { notFound, permanentRedirect } from 'next/navigation';
 import { getLocale } from '@/lib/locale';
 import { fmtDate, t } from '@/lib/i18n';
 import { publicTalk } from '@/lib/talks';
-import { talkIdFromSlug } from '@/lib/proof';
+import { shareMeta, talkIdFromSlug } from '@/lib/proof';
+import { appUrl } from '@/lib/mail';
 import { SiteHeader } from '@/components/SiteHeader';
 import { SiteFooter } from '@/components/SiteFooter';
 import { Gallery } from '@/components/Gallery';
@@ -22,10 +23,8 @@ async function load(slug: string) {
 
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
   const { talk } = await load((await params).slug);
-  if (!talk) return { title: 'SheSpeaks' };
-  const description = (talk.summary ?? talk.testimonial ?? '').slice(0, 160);
-  const images = talk.portraitId ? [`/api/talk-photos/${talk.portraitId}`] : undefined;
-  return { title: `${talk.title} · ${talk.name}`, description, openGraph: { title: `${talk.title} · ${talk.name}`, description, images } };
+  if (!talk) return {};
+  return shareMeta(talk, appUrl());
 }
 
 export default async function TalkPage({ params }: { params: Promise<{ slug: string }> }) {

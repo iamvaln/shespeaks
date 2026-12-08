@@ -12,7 +12,7 @@ export const dynamic = 'force-dynamic';
 
 export async function generateMetadata(): Promise<Metadata> {
   const d = t(await getLocale()).talks;
-  return { title: `${d.title} · SheSpeaks`, description: d.lead };
+  return { title: d.title, description: d.lead }; // the root layout adds « · SheSpeaks »
 }
 
 export default async function Talks() {
