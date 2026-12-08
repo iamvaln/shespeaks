@@ -66,10 +66,13 @@ Valentine a choisi l'approche 1, en sachant que la traduction par l'IA la rend e
 
 - **Titre**, **chapô** (2-3 lignes : carte « À lire », liste, aperçu de partage), **corps**, chacun en français et en anglais.
 - **Langue d'origine** : celle dans laquelle la coach écrit (fr ou en). Pour publier, le titre, le chapô et le corps de la langue
-  d'origine sont remplis, et l'article a une image de couverture *(mon choix : la carte et l'aperçu LinkedIn en ont besoin)*.
-  L'autre langue est facultative.
-- **Image de couverture** : une des images de l'article, marquée comme couverture (comme le portrait d'un talk). Elle n'apparaît pas
-  dans le corps à moins d'y être placée aussi.
+  d'origine sont remplis. L'autre langue est facultative. **La couverture est facultative** (décidé par Valentine) : un article
+  sans couverture doit se lire et se présenter aussi bien qu'un autre.
+- **Image de couverture** (facultative) : une des images de l'article, marquée comme couverture (comme le portrait d'un talk). Elle
+  n'apparaît pas dans le corps à moins d'y être placée aussi.
+- **Sans couverture** : la page de l'article commence par la date et le titre ; les cartes (« À lire », liste) ont une variante sans
+  image, conçue pour tenir seule et non comme un emplacement vide ; l'aperçu de partage prend la première image placée dans le corps,
+  et s'il n'y en a pas, il n'a pas d'image (le site n'a pas d'image de partage par défaut).
 - **Images** : téléversées dans l'article, numérotées dans l'article (image 1, 2, 3… numéros stables, jamais réutilisés après une
   suppression), chacune avec une **légende** en français et en anglais (facultative ; elle sert aussi de texte alternatif).
 - **Signature** fixe : « L'équipe SheSpeaks » / « The SheSpeaks team ». **Date** : celle de la première publication.
@@ -117,20 +120,20 @@ et un avertissement côté admin. Les liens externes s'ouvrent dans la même fen
   confirmation prévient qu'il sera remplacé.
 - Après une traduction, l'admin vérifie que les marques ont survécu : mêmes `[image N]`, mêmes adresses de liens, même nombre
   d'intertitres et de citations. Tout écart est signalé avant l'enregistrement (avertissement, pas blocage).
-- Interrupteur **Publier** (refusé avec un message clair si la langue d'origine ou la couverture manque) et lien « Voir l'article ».
+- Interrupteur **Publier** (refusé avec un message clair si le titre, le chapô ou le corps de la langue d'origine manque) et lien « Voir l'article ».
 - Supprimer un article : confirmation, puis suppression des lignes et des fichiers.
 
 ### Le site public
 
-- **`/articles`** : les articles publiés, le plus récent d'abord, chacun en carte (couverture, date, titre, chapô). État vide
+- **`/articles`** : les articles publiés, le plus récent d'abord, chacun en carte (couverture s'il y en a une, date, titre, chapô). État vide
   « Les premiers articles arrivent bientôt. » quand il n'y en a pas, ou quand la base ne répond pas.
-- **`/articles/<slug>`** : couverture, date, titre, chapô, signature, corps. Dans la langue du visiteur si elle est écrite, sinon dans
+- **`/articles/<slug>`** : couverture (s'il y en a une), date, titre, chapô, signature, corps. Dans la langue du visiteur si elle est écrite, sinon dans
   la langue d'origine avec la mention « Article en anglais » / « Article in French », et l'attribut `lang` sur le texte.
 - **Accueil** : carte « À lire » du dernier article publié, après les témoignages ; rien si aucun article n'est publié ou si la base
   ne répond pas.
 - **Pied de page** : un lien « Articles » *(mon choix ; pas dans l'en-tête, voir les échecs)*.
-- **Aperçu de partage** : titre, chapô (coupé à 160 caractères entre deux mots), couverture en adresse absolue (même règle que
-  `shareMeta` des talks).
+- **Aperçu de partage** : titre, chapô (coupé à 160 caractères entre deux mots), image en adresse absolue (même règle que
+  `shareMeta` des talks) : la couverture, sinon la première image du corps, sinon aucune.
 - Images servies par une route du même modèle que `/api/talk-photos/[id]` : au public seulement si l'article est publié, à une coach
   connectée toujours ; cache 5 minutes quand public, aucun cache sinon.
 
