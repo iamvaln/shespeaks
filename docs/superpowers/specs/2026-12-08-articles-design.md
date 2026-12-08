@@ -72,7 +72,7 @@ Valentine a choisi l'approche 1, en sachant que la traduction par l'IA la rend e
   n'apparaît pas dans le corps à moins d'y être placée aussi.
 - **Sans couverture** : la page de l'article commence par la date et le titre ; les cartes (« À lire », liste) ont une variante sans
   image, conçue pour tenir seule et non comme un emplacement vide ; l'aperçu de partage prend la première image placée dans le corps,
-  et s'il n'y en a pas, il n'a pas d'image (le site n'a pas d'image de partage par défaut).
+  et s'il n'y en a pas, l'image de partage par défaut du site.
 - **Images** : téléversées dans l'article, numérotées dans l'article (image 1, 2, 3… numéros stables, jamais réutilisés après une
   suppression), chacune avec une **légende** en français et en anglais (facultative ; elle sert aussi de texte alternatif).
 - **Signature** fixe : « L'équipe SheSpeaks » / « The SheSpeaks team ». **Date** : celle de la première publication.
@@ -133,7 +133,11 @@ et un avertissement côté admin. Les liens externes s'ouvrent dans la même fen
   ne répond pas.
 - **Pied de page** : un lien « Articles » *(mon choix ; pas dans l'en-tête, voir les échecs)*.
 - **Aperçu de partage** : titre, chapô (coupé à 160 caractères entre deux mots), image en adresse absolue (même règle que
-  `shareMeta` des talks) : la couverture, sinon la première image du corps, sinon aucune.
+  `shareMeta` des talks) : la couverture, sinon la première image du corps, sinon l'image par défaut du site.
+- **Image de partage par défaut du site** (demandée par Valentine) : une image 1200 × 630 aux couleurs de SheSpeaks (fond nuit de la
+  bande des chiffres, logo, phrase d'accroche de l'accueil), en fichier statique. Elle sert à toute page qui n'a pas d'image propre :
+  l'accueil, `/talks`, `/articles`, un talk sans portrait ni photo, un article sans image. Maquette à valider par Valentine avant de la
+  mettre en place.
 - Images servies par une route du même modèle que `/api/talk-photos/[id]` : au public seulement si l'article est publié, à une coach
   connectée toujours ; cache 5 minutes quand public, aucun cache sinon.
 
