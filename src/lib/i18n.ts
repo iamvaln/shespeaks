@@ -133,7 +133,7 @@ const fr = {
         ['retenues', 'par les organisateurs'],
         ['sur scène', 'ont présenté leur talk'],
       ] as [string, string][],
-      events: (n: number): string => `Sur ${n} événement${n > 1 ? 's' : ''} :`,
+      eventsFigure: { what: (n: number): string => (n > 1 ? 'événements' : 'événement'), how: 'où elles ont pris la parole' },
     },
     voices: {
       eyebrow: 'Elles racontent',
@@ -470,7 +470,7 @@ const en: Dict = {
         ['selected', 'by the organisers'],
         ['on stage', 'gave their talk'],
       ] as [string, string][],
-      events: (n: number): string => (n > 1 ? `Across ${n} events:` : `At ${n} event:`),
+      eventsFigure: { what: (n: number): string => (n > 1 ? 'events' : 'event'), how: 'where they took the stage' },
     },
     voices: {
       eyebrow: 'In their words',
