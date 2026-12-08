@@ -28,6 +28,7 @@ create table if not exists talk_photos (
   created_at timestamp not null default (now() at time zone 'utc')
 );
 create index if not exists idx_talk_photos_talk on talk_photos(talk_id);
+create unique index if not exists uq_talk_photos_portrait on talk_photos(talk_id) where is_portrait = 1; -- one portrait per talk, even with two uploads at once
 
 alter table talks enable row level security;
 alter table talk_photos enable row level security;

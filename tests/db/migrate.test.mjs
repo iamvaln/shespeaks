@@ -236,6 +236,8 @@ test('0018 creates talks and talk_photos; one talk per candidate and event', { s
     const [{ id: talk }] = await s`insert into talks (candidate_id, event_id) values (${c}, ${ev}) returning id`;
     await s`insert into talk_photos (talk_id, filename, mime, size, is_portrait) values (${talk}, 'talks/1/a.jpg', 'image/jpeg', 10, 1)`;
     await assert.rejects(s`insert into talks (candidate_id, event_id) values (${c}, ${ev})`, (e) => e.code === '23505');
+    await assert.rejects(s`insert into talk_photos (talk_id, filename, mime, size, is_portrait) values (${talk}, 'talks/1/b.jpg', 'image/jpeg', 10, 1)`, (e) => e.code === '23505', 'one portrait per talk');
+    await s`insert into talk_photos (talk_id, filename, mime, size) values (${talk}, 'talks/1/c.jpg', 'image/jpeg', 10), (${talk}, 'talks/1/d.jpg', 'image/jpeg', 10)`;
     await s`delete from candidates where id = ${c}`;
     assert.equal((await s`select count(*)::int as n from talk_photos`)[0].n, 0, 'photos go with the candidate');
   } finally { await s.end(); }
