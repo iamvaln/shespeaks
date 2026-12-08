@@ -4,7 +4,7 @@
 //   `**x**` bold · `*x*` italic · `[label](https://… or /path)` link (any other target stays text)
 // Pure, so the editor's preview, the public page and the translation check read the same thing.
 
-export type Inline = { t: 'text'; v: string } | { t: 'strong' | 'em'; c: Inline[] } | { t: 'link'; href: string; c: Inline[] };
+export type Inline = { t: 'text'; v: string } | { t: 'strong'; c: Inline[] } | { t: 'em'; c: Inline[] } | { t: 'link'; href: string; c: Inline[] };
 export type Block = { t: 'p'; c: Inline[] } | { t: 'h'; c: Inline[] } | { t: 'quote'; c: Inline[] } | { t: 'image'; num: number };
 
 const IMAGE_LINE = /^\[image ([1-9]\d*)\]$/;

@@ -51,3 +51,10 @@ test('an empty caption in the source may stay empty', () => {
   const i = { ...input, captions: [{ num: 1, text: '' }] };
   assert.deepEqual(parseTranslation(JSON.stringify({ ...good, captions: [{ num: 1, text: '' }] }), i)?.captions, [{ num: 1, text: '' }]);
 });
+
+test('a text too long is never sent: no call, a reason the editor can show', async () => {
+  const { sent, client } = reply(good);
+  const r = await translateArticle({ ...input, body: 'x'.repeat(40_000) }, 'claude', { client });
+  assert.deepEqual(r, { ok: false, reason: 'too_long' });
+  assert.equal(sent.length, 0);
+});

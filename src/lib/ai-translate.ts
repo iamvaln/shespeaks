@@ -7,12 +7,14 @@ import type { Locale } from './questions.ts';
 
 export const TRANSLATE_MAX_TOKENS = 24000; // an article of about 2,000 words, with room for the model's own thinking
 export const TRANSLATE_TIMEOUT_MS = 120_000;
+/** Longest text sent (title, chapô, body and captions together): about 5,000 words, well past an article, never a whole book. */
+export const TRANSLATE_MAX_CHARS = 30_000;
 
 export type TranslationInput = { from: Locale; to: Locale; title: string; lead: string; body: string; captions: { num: number; text: string }[] };
 export type Translation = { title: string; lead: string; body: string; captions: { num: number; text: string }[] };
 export type TranslateResult =
   | { ok: true; translation: Translation; warnings: string[]; model: string; inputTokens: number; outputTokens: number }
-  | { ok: false; reason: AiFailure };
+  | { ok: false; reason: AiFailure | 'too_long' };
 
 const NAME: Record<Locale, string> = { fr: 'French', en: 'English' };
 
@@ -69,6 +71,8 @@ export function parseTranslation(text: string, i: TranslationInput): Translation
 
 /** Never throws: a reason the editor can show, and the form untouched. */
 export async function translateArticle(i: TranslationInput, provider: AiProvider, opts: { client?: AiClient; fetchFn?: FetchLike } = {}): Promise<TranslateResult> {
+  const size = i.title.length + i.lead.length + i.body.length + i.captions.reduce((n, c) => n + c.text.length, 0);
+  if (size > TRANSLATE_MAX_CHARS) return { ok: false, reason: 'too_long' };
   const req = translationRequest(i);
   const raw = provider === 'openai' ? await callOpenAI(req, opts.fetchFn, TRANSLATE_TIMEOUT_MS) : await callClaude(req, opts.client, TRANSLATE_TIMEOUT_MS);
   if (!raw.ok) return { ok: false, reason: raw.reason };
