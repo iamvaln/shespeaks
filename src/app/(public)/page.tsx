@@ -10,6 +10,10 @@ import { admission } from '@/lib/admission';
 import { getSetting } from '@/lib/db';
 import { fmtDate } from '@/lib/i18n';
 import { isoOrNull, todayIso } from '@/lib/dates';
+import { homeTestimonials, loadFigures } from '@/lib/talks';
+import { ProofBand } from '@/components/ProofBand';
+import { orFallback } from '@/lib/fallback';
+import { Voices } from '@/components/Voices';
 
 export const dynamic = 'force-dynamic';
 export async function generateMetadata(): Promise<Metadata> {
@@ -48,17 +52,20 @@ function withAccent(text: string, part: string) {
 export default async function Home() {
   const locale = await getLocale();
   const d = t(locale).home;
-  const c = await getCandidateFromCookie();
+  // the home page stays up when the database does not answer: the default button, no deadline, no figures nor testimonials
+  const c = await orFallback(() => getCandidateFromCookie(), undefined, 'home:candidate');
   // who may still apply: before the last day to send an interest (or admitted late); the button says so once it is closed
-  const gate = c?.completed_at ? ({ open: true } as const) : await admission(c);
-  const interestDeadline = isoOrNull(await getSetting('interest_deadline'));
+  const gate = c?.completed_at ? ({ open: true } as const) : await orFallback(() => admission(c), { open: true } as const, 'home:admission');
+  const interestDeadline = isoOrNull(await orFallback(() => getSetting('interest_deadline'), '', 'home:deadline'));
   const closedText = t(locale).closed;
   const cta = c?.completed_at ? { href: '/plan', label: d.hero.seePlan, short: d.hero.seePlanShort }
     : !gate.open ? { href: '/interet', label: closedText.cta, short: closedText.ctaShort }
     : c ? { href: '/interet', label: d.hero.resume, short: d.hero.resumeShort }
     : { href: '/interet', label: d.hero.cta, short: d.hero.ctaShort };
   const deadlineNote = !c?.completed_at && gate.open && interestDeadline && interestDeadline >= todayIso() ? (interestDeadline === todayIso() ? closedText.lastDay : closedText.openUntil(fmtDate(interestDeadline, locale))) : null;
-  const navLinks: [string, string][] = [['#qui', d.nav.who], ['#comment', d.nav.how], ['#formats', d.nav.formats], ['#faq', d.nav.faq]];
+  const navLinks: [string, string][] = [['#qui', d.nav.who], ['#comment', d.nav.how], ['#formats', d.nav.formats], ['#faq', d.nav.faq], ['/talks', d.nav.talks]];
+  // the proof of activity: never an error page because of it (loadFigures already answers null when the database fails)
+  const [figures, voices] = await Promise.all([loadFigures(), orFallback(() => homeTestimonials(locale), [], 'home:testimonials')]);
 
   return (
     <div className="landing-refresh" data-theme="clair">
@@ -87,6 +94,10 @@ export default async function Home() {
             </div>
           </div>
         </section>
+
+        {/* ---------- Proof of activity ---------- */}
+        <ProofBand figures={figures} locale={locale} />
+        <Voices talks={voices} locale={locale} />
 
         {/* ---------- Formats ---------- */}
         <section id="formats" className="lp-section lp-formats" aria-labelledby="h-formats">

@@ -32,3 +32,15 @@ test('tabs: counts and the roadmap tab', () => {
   assert.deepEqual(t.map((x) => [x.id, x.count]), [['sujet', null], ['reponses', null], ['notes', 3], ['photos', 2], ['plan', null]]);
   assert.equal(t.at(-1)?.label, 'Plan de route');
 });
+
+test('tabs: « Sur le site » comes last, only for a speaker at « Jour J »', () => {
+  assert.deepEqual(ids({ ...base, onStage: true }), ['sujet', 'reponses', 'notes', 'photos', 'site']);
+  assert.equal(label({ ...base, onStage: true }, 'site'), 'Sur le site');
+  assert.deepEqual(ids({ ...base, hasPlan: true, onStage: true }).slice(-2), ['plan', 'site']);
+  assert.equal(ids({ ...base, onStage: false }).includes('site'), false);
+  assert.equal(ids(base).includes('site'), false);
+});
+
+test('tabs: « Sur le site » stays once a talk is saved, even after she left « Jour J » (to unpublish it)', () => {
+  assert.deepEqual(ids({ ...base, onStage: false, hasTalk: true }).slice(-1), ['site']);
+});

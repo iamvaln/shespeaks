@@ -1,0 +1,34 @@
+/* Talks: the list of talks given and a page per talk. Inside .landing-refresh, with the home page's tokens. */
+.tk-page { display: grid; gap: 18px; }
+.tk-empty { margin: 12px 0 0; font-size: 16px; color: var(--lp-soft); }
+.tk-group { display: grid; gap: 14px; margin-top: 18px; }
+.tk-group-title { margin: 0; font-size: 20px; font-weight: 800; color: var(--lp-navy); }
+.tk-group-title span { font-weight: 500; color: var(--lp-muted); }
+.tk-cards { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 18px; }
+.tk-card { display: flex; flex-direction: column; height: 100%; border: 1px solid var(--lp-line); border-radius: 16px; overflow: hidden; background: #fff; color: var(--lp-navy); text-decoration: none; }
+.tk-card:hover { border-color: var(--lp-orange); }
+.tk-card img, .tk-card-ph { display: block; width: 100%; aspect-ratio: 4 / 3; object-fit: cover; object-position: 50% 25%; background: var(--lp-bubble); }
+.tk-card-body { display: grid; gap: 4px; padding: 16px 18px 18px; font-size: 14px; color: var(--lp-soft); }
+.tk-card-body strong { font-size: 17px; color: var(--lp-navy); }
+.tk-card-title { margin-top: 6px; font-weight: 700; font-size: 15px; line-height: 1.35; color: var(--lp-navy); }
+.tk-talk { max-width: 860px; }
+.tk-talk-head { display: flex; gap: 24px; align-items: center; }
+.tk-talk-head img { flex: none; width: 160px; height: 160px; border-radius: 50%; object-fit: cover; object-position: 50% 25%; border: 4px solid var(--lp-bubble); }
+.tk-talk-head .lp-h2-lg { max-width: none; }
+.tk-talk-who { margin: 10px 0 0; font-size: 16px; color: var(--lp-soft); }
+.tk-talk-who strong { color: var(--lp-navy); }
+.tk-h3 { margin: 10px 0 6px; font-size: 18px; font-weight: 800; color: var(--lp-navy); }
+.tk-text { margin: 0; font-size: 16px; line-height: 1.65; color: var(--lp-navy); white-space: pre-line; }
+.tk-quote { margin: 0; padding: 4px 0 4px 18px; border-left: 4px solid var(--lp-orange); }
+.tk-gallery { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 10px; }
+.tk-gallery button { display: block; width: 100%; padding: 0; border: 0; border-radius: 12px; overflow: hidden; cursor: zoom-in; background: var(--lp-band); }
+.tk-gallery img { display: block; width: 100%; aspect-ratio: 4 / 3; object-fit: cover; }
+.tk-lightbox { max-width: min(1100px, 96vw); max-height: 94vh; padding: 0; border: 0; border-radius: 14px; background: #0b0e1c; }
+.tk-lightbox::backdrop { background: rgba(8, 10, 22, 0.82); }
+.tk-lightbox img { display: block; max-width: 100%; max-height: calc(94vh - 56px); margin: 0 auto; }
+.tk-lightbox-bar { display: flex; gap: 10px; align-items: center; justify-content: center; padding: 10px; color: #fff; font-size: 14px; }
+.tk-lightbox-bar button { min-height: 40px; min-width: 40px; padding: 6px 14px; border: 1px solid rgba(255, 255, 255, 0.3); border-radius: 10px; background: transparent; color: #fff; font: inherit; cursor: pointer; }
+@media (max-width: 640px) {
+  .tk-talk-head { flex-direction: column; align-items: flex-start; }
+  .tk-talk-head img { width: 112px; height: 112px; }
+}

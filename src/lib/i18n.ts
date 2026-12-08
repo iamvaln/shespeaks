@@ -43,7 +43,7 @@ const fr = {
   home: {
     metaTitle: 'SheSpeaks · Prends la parole sur les scènes de la tech',
     metaDescription: 'SheSpeaks accompagne les jeunes professionnelles et les étudiantes de la tech pour qu’elles prennent la parole lors des événements tech.',
-    nav: { events: 'Événements', who: 'Qui peut participer', how: 'Comment ça marche', formats: 'Formats', join: 'Comment participer', faq: 'Questions', skip: 'Aller au contenu', sections: 'Sections' },
+    nav: { events: 'Événements', who: 'Qui peut participer', how: 'Comment ça marche', formats: 'Formats', join: 'Comment participer', faq: 'Questions', talks: 'Talks', skip: 'Aller au contenu', sections: 'Sections' },
     hero: {
       eyebrow: 'Accompagner la nouvelle génération de femmes speakers',
       h1: 'Prends la parole sur les scènes de la tech.',
@@ -123,6 +123,22 @@ const fr = {
         ['Jour J', 'Prends la parole avec confiance lors de l’événement.'],
       ],
       note: 'Tu cherches encore ton sujet, tu as un domaine, un sujet précis ou une proposition déjà rédigée ? Le formulaire s’adapte à ton point de départ.',
+    },
+    proof: {
+      eyebrow: 'Ce qu’on a déjà fait',
+      title: (n: number): string => `${n} femme${n > 1 ? 's' : ''} préparée${n > 1 ? 's' : ''} par SheSpeaks ${n > 1 ? 'sont' : 'est'} déjà montée${n > 1 ? 's' : ''} sur scène`,
+      figures: [
+        ['postulantes', 'ont envoyé leur intérêt'],
+        ['candidatures envoyées', 'sujet préparé et soumis aux organisateurs'],
+        ['retenues', 'par les organisateurs'],
+        ['sur scène', 'ont présenté leur talk'],
+      ] as [string, string][],
+      events: (n: number): string => `Sur ${n} événement${n > 1 ? 's' : ''} :`,
+    },
+    voices: {
+      eyebrow: 'Elles racontent',
+      title: 'Ce qu’elles retiennent de leur talk',
+      all: 'Voir tous les talks',
     },
     quote: {
       text: 'Les femmes sont encore rares sur les scènes et les panels tech. Avec SheSpeaks, nous mettons l’expérience de celles qui y sont déjà passées au service des plus jeunes, afin de les inciter à partager davantage leur savoir-faire.',
@@ -310,6 +326,20 @@ const fr = {
     error: 'Ça n’a pas marché : recharge la page et réessaie.',
   },
   lang: { fr: 'Français', en: 'English' },
+  talks: {
+    title: 'Les talks',
+    lead: 'Les talks donnés par les femmes accompagnées par SheSpeaks.',
+    empty: 'Les premiers talks arrivent bientôt.',
+    summary: 'Le talk',
+    testimonial: 'Son témoignage',
+    photos: 'Sur scène',
+    back: 'Tous les talks',
+    open: (n: number): string => `Agrandir la photo ${n}`,
+    photo: (n: number, total: number): string => `Photo ${n} sur ${total}`,
+    close: 'Fermer',
+    prev: 'Photo précédente',
+    next: 'Photo suivante',
+  },
   notFound: { title: 'Page introuvable', back: 'Retour à l’accueil' },
 };
 
@@ -350,7 +380,7 @@ const en: Dict = {
   home: {
     metaTitle: 'SheSpeaks · Take the floor on tech stages',
     metaDescription: 'SheSpeaks supports young professionals and students in tech so they take the floor at tech events.',
-    nav: { events: 'Events', who: 'Who can join', how: 'How it works', formats: 'Formats', join: 'How to join', faq: 'Questions', skip: 'Skip to content', sections: 'Sections' },
+    nav: { events: 'Events', who: 'Who can join', how: 'How it works', formats: 'Formats', join: 'How to join', faq: 'Questions', talks: 'Talks', skip: 'Skip to content', sections: 'Sections' },
     hero: {
       eyebrow: 'Supporting the next generation of women speakers',
       h1: 'Take the floor on tech stages.',
@@ -430,6 +460,22 @@ const en: Dict = {
         ['Talk day', 'Take the floor with confidence at the event.'],
       ],
       note: 'Still looking for a topic, have a field, a specific topic or a written proposal? The form adapts to where you are.',
+    },
+    proof: {
+      eyebrow: 'What we have done so far',
+      title: (n: number): string => `${n} ${n > 1 ? 'women' : 'woman'} prepared by SheSpeaks ${n > 1 ? 'have' : 'has'} already taken the stage`,
+      figures: [
+        ['applicants', 'sent their interest'],
+        ['applications sent', 'topic prepared and submitted to the organisers'],
+        ['selected', 'by the organisers'],
+        ['on stage', 'gave their talk'],
+      ] as [string, string][],
+      events: (n: number): string => (n > 1 ? `Across ${n} events:` : `At ${n} event:`),
+    },
+    voices: {
+      eyebrow: 'In their words',
+      title: 'What they take away from their talk',
+      all: 'See all talks',
     },
     quote: {
       text: 'Women are still rare on tech stages and panels. With SheSpeaks, we put the experience of those who have been there to work for younger women, to encourage them to share their expertise more.',
@@ -617,6 +663,20 @@ const en: Dict = {
     error: 'That did not work: reload the page and try again.',
   },
   lang: { fr: 'Français', en: 'English' },
+  talks: {
+    title: 'Talks',
+    lead: 'Talks given by women supported by SheSpeaks.',
+    empty: 'The first talks are coming soon.',
+    summary: 'The talk',
+    testimonial: 'In her words',
+    photos: 'On stage',
+    back: 'All talks',
+    open: (n: number): string => `Enlarge photo ${n}`,
+    photo: (n: number, total: number): string => `Photo ${n} of ${total}`,
+    close: 'Close',
+    prev: 'Previous photo',
+    next: 'Next photo',
+  },
   notFound: { title: 'Page not found', back: 'Back to home' },
 };
 
