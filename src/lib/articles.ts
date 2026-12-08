@@ -3,6 +3,7 @@
 // The rules themselves are in article-rules.ts.
 import { all, get, insert, run } from './db.ts';
 import { removeObject } from './storage.ts';
+import { articlePhotoFiles } from './article-photos.ts';
 import { langOf, pickLang, talkSlug } from './proof.ts';
 import { isWritten, publishRefusal, shareImageId, shownLang, sourceHash, type ArticleText } from './article-rules.ts';
 import type { Locale } from './questions.ts';
@@ -78,9 +79,9 @@ export async function setPublished(id: number, on: boolean): Promise<{ ok: true 
 
 /** The article, its images (rows by cascade) and their files. */
 export async function deleteArticle(id: number): Promise<void> {
-  const files = await all<{ filename: string }>('SELECT filename FROM article_photos WHERE article_id = ?', id);
+  const files = await articlePhotoFiles(id);
   await run('DELETE FROM articles WHERE id = ?', id);
-  for (const f of files) await removeObject(f.filename).catch(() => {});
+  for (const f of files) await removeObject(f).catch(() => {});
 }
 
 type Row = Article & { published_day: string | null };
