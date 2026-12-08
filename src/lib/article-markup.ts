@@ -13,9 +13,15 @@ const LINK = /^\[([^\]\n]+)\]\(([^)\s]+)\)/;
 /** A link target the site may follow: an https address, or a path of the site (not `//host`, which leaves it). Null otherwise. */
 export function safeHref(href: string): string | null {
   const h = href.trim();
-  if (/^https:\/\/[^\s/]+[^\s]*$/.test(h)) return h;
-  if (/^\/(?!\/)[^\s]*$/.test(h)) return h;
-  return null;
+  // browsers read a backslash as a slash (`/\evil.org` is `//evil.org`, another site) and drop tabs and newlines: none of them, ever
+  if (!h || /[\\\s\u0000-\u001f\u007f]/.test(h)) return null;
+  if (h.startsWith('/')) return h.startsWith('//') ? null : h;
+  try {
+    const u = new URL(h);
+    return u.protocol === 'https:' && u.hostname && !u.username && !u.password ? h : null;
+  } catch {
+    return null;
+  }
 }
 
 function pushText(out: Inline[], v: string) {

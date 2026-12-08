@@ -37,7 +37,9 @@ test('safe link targets', () => {
   assert.equal(safeHref('https://x.org/a?b=1'), 'https://x.org/a?b=1');
   assert.equal(safeHref('/talks/3'), '/talks/3');
   assert.equal(safeHref(' /a '), '/a');
-  for (const bad of ['javascript:x', '//evil.org', 'http://a.org', 'mailto:a@b.c', '', 'https://a b']) assert.equal(safeHref(bad), null, bad);
+  for (const bad of ['javascript:x', '//evil.org', 'http://a.org', 'mailto:a@b.c', '', 'https://a b', '/\\evil.org', '/a\\b', 'https://user:pw@x.org', '/a\tb', 'https://x.org\u0000']) {
+    assert.equal(safeHref(bad), null, JSON.stringify(bad));
+  }
 });
 
 test('signature: images, links, headings and quotes', () => {

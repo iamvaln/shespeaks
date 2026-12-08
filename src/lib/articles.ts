@@ -103,7 +103,7 @@ function toPublic(a: Row, photos: PhotoRow[], wanted: Locale): PublicArticle {
   };
 }
 
-async function load(where: string, params: unknown[], wanted: Locale, limit?: number): Promise<PublicArticle[]> {
+async function load(where: string, params: number[], wanted: Locale, limit?: number): Promise<PublicArticle[]> {
   const rows = await all<Row>(
     `SELECT a.*, to_char(a.published_at, 'YYYY-MM-DD') AS published_day FROM articles a WHERE ${where}
       ORDER BY a.published_at DESC NULLS LAST, a.id DESC${limit ? ` LIMIT ${limit}` : ''}`,
@@ -111,8 +111,8 @@ async function load(where: string, params: unknown[], wanted: Locale, limit?: nu
   );
   if (!rows.length) return [];
   const photos = await all<PhotoRow>(
-    `SELECT id, article_id, num, is_cover, caption_fr, caption_en FROM article_photos WHERE article_id = ANY(?::int[])`,
-    rows.map((r) => r.id),
+    `SELECT id, article_id, num, is_cover, caption_fr, caption_en FROM article_photos WHERE article_id IN (${rows.map(() => '?').join(', ')})`,
+    ...rows.map((r) => r.id),
   );
   return rows.map((r) => toPublic(r, photos, wanted));
 }
