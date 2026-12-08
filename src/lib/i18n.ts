@@ -326,6 +326,19 @@ const fr = {
     error: 'Ça n’a pas marché : recharge la page et réessaie.',
   },
   lang: { fr: 'Français', en: 'English' },
+  talks: {
+    title: 'Les talks',
+    lead: 'Les talks donnés par les femmes accompagnées par SheSpeaks.',
+    empty: 'Les premiers talks arrivent bientôt.',
+    summary: 'Le talk',
+    testimonial: 'Son témoignage',
+    photos: 'Sur scène',
+    back: 'Tous les talks',
+    open: (n: number): string => `Agrandir la photo ${n}`,
+    close: 'Fermer',
+    prev: 'Photo précédente',
+    next: 'Photo suivante',
+  },
   notFound: { title: 'Page introuvable', back: 'Retour à l’accueil' },
 };
 
@@ -649,6 +662,19 @@ const en: Dict = {
     error: 'That did not work: reload the page and try again.',
   },
   lang: { fr: 'Français', en: 'English' },
+  talks: {
+    title: 'Talks',
+    lead: 'Talks given by women supported by SheSpeaks.',
+    empty: 'The first talks are coming soon.',
+    summary: 'The talk',
+    testimonial: 'In her words',
+    photos: 'On stage',
+    back: 'All talks',
+    open: (n: number): string => `Enlarge photo ${n}`,
+    close: 'Close',
+    prev: 'Previous photo',
+    next: 'Next photo',
+  },
   notFound: { title: 'Page not found', back: 'Back to home' },
 };
 
