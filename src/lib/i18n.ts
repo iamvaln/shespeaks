@@ -43,9 +43,9 @@ const fr = {
   home: {
     metaTitle: 'SheSpeaks · Prends la parole sur les scènes de la tech',
     metaDescription: 'SheSpeaks accompagne les jeunes professionnelles et les étudiantes de la tech pour qu’elles prennent la parole lors des événements tech.',
-    nav: { events: 'Événements', who: 'Qui peut participer', how: 'Comment ça marche', formats: 'Formats', join: 'Comment participer', faq: 'Questions', talks: 'Talks', skip: 'Aller au contenu', sections: 'Sections' },
+    nav: { events: 'Événements', who: 'Qui peut participer', how: 'Comment ça marche', formats: 'Formats', join: 'Comment participer', faq: 'Questions', talks: 'Talks', articles: 'Articles', skip: 'Aller au contenu', sections: 'Sections' },
     hero: {
-      eyebrow: 'Accompagner la nouvelle génération de femmes speakers',
+      eyebrow: 'Accompagner les futures générations de femmes',
       h1: 'Prends la parole sur les scènes de la tech.',
       h1Accent: 'scènes de la tech.',
       lead: 'SheSpeaks accompagne les jeunes professionnelles et les étudiantes de la tech pour qu’elles prennent la parole lors des événements tech.',
@@ -140,6 +140,7 @@ const fr = {
       title: 'Ce qu’elles retiennent de leur talk',
       all: 'Voir tous les talks',
     },
+    read: { eyebrow: 'À lire', cta: 'Lire l’article' },
     quote: {
       text: 'Les femmes sont encore rares sur les scènes et les panels tech. Avec SheSpeaks, nous mettons l’expérience de celles qui y sont déjà passées au service des plus jeunes, afin de les inciter à partager davantage leur savoir-faire.',
       name: 'Valentine Nguemne',
@@ -340,6 +341,14 @@ const fr = {
     prev: 'Photo précédente',
     next: 'Photo suivante',
   },
+  articles: {
+    title: 'Articles',
+    lead: 'Ce que SheSpeaks raconte de ses éditions et de ses speakeuses.',
+    empty: 'Les premiers articles arrivent bientôt.',
+    by: 'L’équipe SheSpeaks',
+    inOther: { fr: 'Article en français', en: 'Article en anglais' },
+    back: 'Tous les articles',
+  },
   notFound: { title: 'Page introuvable', back: 'Retour à l’accueil' },
 };
 
@@ -380,9 +389,9 @@ const en: Dict = {
   home: {
     metaTitle: 'SheSpeaks · Take the floor on tech stages',
     metaDescription: 'SheSpeaks supports young professionals and students in tech so they take the floor at tech events.',
-    nav: { events: 'Events', who: 'Who can join', how: 'How it works', formats: 'Formats', join: 'How to join', faq: 'Questions', talks: 'Talks', skip: 'Skip to content', sections: 'Sections' },
+    nav: { events: 'Events', who: 'Who can join', how: 'How it works', formats: 'Formats', join: 'How to join', faq: 'Questions', talks: 'Talks', articles: 'Articles', skip: 'Skip to content', sections: 'Sections' },
     hero: {
-      eyebrow: 'Supporting the next generation of women speakers',
+      eyebrow: 'Supporting future generations of women',
       h1: 'Take the floor on tech stages.',
       h1Accent: 'tech stages.',
       lead: 'SheSpeaks supports young professionals and students in tech so they speak at tech events.',
@@ -477,6 +486,7 @@ const en: Dict = {
       title: 'What they take away from their talk',
       all: 'See all talks',
     },
+    read: { eyebrow: 'Read', cta: 'Read the article' },
     quote: {
       text: 'Women are still rare on tech stages and panels. With SheSpeaks, we put the experience of those who have been there to work for younger women, to encourage them to share their expertise more.',
       name: 'Valentine Nguemne',
@@ -676,6 +686,14 @@ const en: Dict = {
     close: 'Close',
     prev: 'Previous photo',
     next: 'Next photo',
+  },
+  articles: {
+    title: 'Articles',
+    lead: 'What SheSpeaks has to say about its editions and its speakers.',
+    empty: 'The first articles are coming soon.',
+    by: 'The SheSpeaks team',
+    inOther: { fr: 'Article in French', en: 'Article in English' },
+    back: 'All articles',
   },
   notFound: { title: 'Page not found', back: 'Back to home' },
 };

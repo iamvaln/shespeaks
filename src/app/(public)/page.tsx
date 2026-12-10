@@ -14,6 +14,9 @@ import { homeTestimonials, loadFigures } from '@/lib/talks';
 import { ProofBand } from '@/components/ProofBand';
 import { orFallback } from '@/lib/fallback';
 import { Voices } from '@/components/Voices';
+import { ReadCard } from '@/components/ReadCard';
+import { latestArticle } from '@/lib/articles';
+import './articles/articles.css';
 
 export const dynamic = 'force-dynamic';
 export async function generateMetadata(): Promise<Metadata> {
@@ -63,9 +66,11 @@ export default async function Home() {
     : c ? { href: '/interet', label: d.hero.resume, short: d.hero.resumeShort }
     : { href: '/interet', label: d.hero.cta, short: d.hero.ctaShort };
   const deadlineNote = !c?.completed_at && gate.open && interestDeadline && interestDeadline >= todayIso() ? (interestDeadline === todayIso() ? closedText.lastDay : closedText.openUntil(fmtDate(interestDeadline, locale))) : null;
-  const navLinks: [string, string][] = [['#qui', d.nav.who], ['#comment', d.nav.how], ['#formats', d.nav.formats], ['#faq', d.nav.faq], ['/talks', d.nav.talks]];
+  const navLinks: [string, string][] = [['#qui', d.nav.who], ['#comment', d.nav.how], ['#formats', d.nav.formats], ['#faq', d.nav.faq], ['/talks', d.nav.talks], ['/articles', d.nav.articles]]; // the footer's: « Articles » is not in the header
   // the proof of activity: never an error page because of it (loadFigures already answers null when the database fails)
-  const [figures, voices] = await Promise.all([loadFigures(), orFallback(() => homeTestimonials(locale), [], 'home:testimonials')]);
+  const [figures, voices, reading] = await Promise.all([
+    loadFigures(), orFallback(() => homeTestimonials(locale), [], 'home:testimonials'), orFallback(() => latestArticle(locale), null, 'home:article'),
+  ]);
 
   return (
     <div className="landing-refresh" data-theme="clair">
@@ -98,6 +103,7 @@ export default async function Home() {
         {/* ---------- Proof of activity ---------- */}
         <ProofBand figures={figures} locale={locale} />
         <Voices talks={voices} locale={locale} />
+        <ReadCard article={reading} locale={locale} />
 
         {/* ---------- Formats ---------- */}
         <section id="formats" className="lp-section lp-formats" aria-labelledby="h-formats">

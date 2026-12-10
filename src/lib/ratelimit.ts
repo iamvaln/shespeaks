@@ -139,3 +139,10 @@ export async function checkAiRate(coachId: number, candidateId: number): Promise
 export async function refundAiRate(coachId: number, candidateId: number): Promise<void> {
   for (const l of aiLimits(coachId, candidateId)) await refundOne(l);
 }
+
+// ---- article translations (coach space) -------------------------------------------------------------------------------
+// A whole article per request: a ceiling per coach and per day, the press given back only when the call never reached the model.
+export const TRANSLATE_MAX_PER_COACH = 20;
+const translateLimit = (coachId: number) => ({ bucket: 'ai:translate', key: rateKey(`coach:${coachId}`), max: TRANSLATE_MAX_PER_COACH, windowSec: AI_WINDOW_SEC });
+export const checkTranslateRate = (coachId: number): Promise<RateResult> => hit(translateLimit(coachId));
+export const refundTranslateRate = (coachId: number): Promise<void> => refundOne(translateLimit(coachId)).then(() => {});
