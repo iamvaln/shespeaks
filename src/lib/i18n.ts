@@ -45,7 +45,7 @@ const fr = {
     metaDescription: 'SheSpeaks accompagne les jeunes professionnelles et les étudiantes de la tech pour qu’elles prennent la parole lors des événements tech.',
     nav: { events: 'Événements', who: 'Qui peut participer', how: 'Comment ça marche', formats: 'Formats', join: 'Comment participer', faq: 'Questions', talks: 'Talks', articles: 'Articles', skip: 'Aller au contenu', sections: 'Sections' },
     hero: {
-      eyebrow: 'Accompagner la nouvelle génération de femmes speakers',
+      eyebrow: 'Accompagner les futures générations de femmes',
       h1: 'Prends la parole sur les scènes de la tech.',
       h1Accent: 'scènes de la tech.',
       lead: 'SheSpeaks accompagne les jeunes professionnelles et les étudiantes de la tech pour qu’elles prennent la parole lors des événements tech.',
@@ -391,7 +391,7 @@ const en: Dict = {
     metaDescription: 'SheSpeaks supports young professionals and students in tech so they take the floor at tech events.',
     nav: { events: 'Events', who: 'Who can join', how: 'How it works', formats: 'Formats', join: 'How to join', faq: 'Questions', talks: 'Talks', articles: 'Articles', skip: 'Skip to content', sections: 'Sections' },
     hero: {
-      eyebrow: 'Supporting the next generation of women speakers',
+      eyebrow: 'Supporting future generations of women',
       h1: 'Take the floor on tech stages.',
       h1Accent: 'tech stages.',
       lead: 'SheSpeaks supports young professionals and students in tech so they speak at tech events.',
