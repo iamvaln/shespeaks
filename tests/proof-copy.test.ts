@@ -61,3 +61,8 @@ test('articles: the « À lire » card and the articles pages, in French and Eng
   assert.deepEqual([fr.back, en.back], ['Tous les articles', 'All articles']);
   assert.deepEqual([DICT.fr.home.nav.articles, DICT.en.home.nav.articles], ['Articles', 'Articles']);
 });
+
+test('hero tagline, in French and English', () => {
+  assert.equal(DICT.fr.home.hero.eyebrow, 'Accompagner les futures générations de femmes');
+  assert.equal(DICT.en.home.hero.eyebrow, 'Supporting future generations of women');
+});
