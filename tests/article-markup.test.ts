@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { compareMarkup, missingImages, parseBody, safeHref, signature } from '../src/lib/article-markup.ts';
+import { compareMarkup, missingImages, parseBody, proposedCaption, safeHref, signature } from '../src/lib/article-markup.ts';
 
 test('paragraphs, heading, quote and image', () => {
   assert.deepEqual(parseBody('Un\ndeux\n\n## Titre\n\n> Elle a dit\n> oui\n\n[image 2]'), [
@@ -57,4 +57,11 @@ test('markup kept by a translation: no warning; dropped markers: one warning eac
 
 test('images placed in the body that no longer exist', () => {
   assert.deepEqual(missingImages('[image 1]\n\n[image 4]', [1, 2]), [4]);
+});
+
+test('a proposed caption replaces the current one, an empty proposal never erases it', () => {
+  assert.equal(proposedCaption('Rehearsal', 'Old caption'), 'Rehearsal');
+  assert.equal(proposedCaption('', 'Caption she wrote'), 'Caption she wrote');
+  assert.equal(proposedCaption('  ', 'Caption she wrote'), 'Caption she wrote');
+  assert.equal(proposedCaption(undefined, 'Caption she wrote'), 'Caption she wrote');
 });

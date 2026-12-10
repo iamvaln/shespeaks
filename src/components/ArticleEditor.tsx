@@ -5,7 +5,7 @@
 import { useMemo, useRef, useState } from 'react';
 import { InlineForm } from './InlineForm';
 import { ArticleBody } from './ArticleBody';
-import { compareMarkup } from '@/lib/article-markup';
+import { compareMarkup, proposedCaption } from '@/lib/article-markup';
 import { saveArticleAction, translateArticleAction } from '@/app/admin/actions';
 import type { Locale } from '@/lib/questions';
 
@@ -70,7 +70,7 @@ export function ArticleEditor({ id, sourceLang, initial, photos, providers }: {
         const next = { ...c };
         for (const p of photos) {
           const tr = r.translation.captions.find((x) => x.num === p.num);
-          if (tr) next[p.id] = { ...next[p.id], [other]: tr.text };
+          if (tr) next[p.id] = { ...next[p.id], [other]: proposedCaption(tr.text, next[p.id]?.[other] ?? '') };
         }
         return next;
       });

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseTranslation, translateArticle, translationRequest, TRANSLATE_MAX_TOKENS, type TranslationInput } from '../src/lib/ai-translate.ts';
+import { parseTranslation, refundable, translateArticle, translationRequest, TRANSLATE_MAX_TOKENS, type TranslationInput } from '../src/lib/ai-translate.ts';
 
 const input: TranslationInput = {
   from: 'fr', to: 'en', title: 'Bilan', lead: 'Deux DevFests.',
@@ -57,4 +57,15 @@ test('a text too long is never sent: no call, a reason the editor can show', asy
   const r = await translateArticle({ ...input, body: 'x'.repeat(40_000) }, 'claude', { client });
   assert.deepEqual(r, { ok: false, reason: 'too_long' });
   assert.equal(sent.length, 0);
+});
+
+test('a press is given back only when the model never worked on it: an outage yes, a timeout (billed) no', async () => {
+  const failing = (e: unknown) => ({ client: { messages: { create: async () => { throw e; } } } });
+  const timedOut = await translateArticle(input, 'claude', failing(new Error('Request timed out.')));
+  assert.deepEqual([timedOut.ok, !timedOut.ok && timedOut.reason], [false, 'failed']);
+  assert.equal(refundable(timedOut), false, 'the model may have written (and billed) the whole answer');
+  const overloaded = await translateArticle(input, 'claude', failing(Object.assign(new Error('x'), { status: 529, type: 'overloaded_error' })));
+  assert.equal(refundable(overloaded), true, 'refused before any work');
+  const cut = await translateArticle(input, 'claude', reply(good, 'max_tokens'));
+  assert.equal(refundable(cut), false);
 });

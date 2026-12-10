@@ -5,7 +5,8 @@
 .ar-body p { margin: 0; }
 .ar-body h2 { margin: 14px 0 0; font-size: 24px; line-height: 1.25; font-weight: 800; color: var(--ar-ink); }
 .ar-body blockquote { margin: 4px 0; padding: 4px 0 4px 20px; border-left: 4px solid var(--ar-accent); font-size: 20px; font-style: italic; color: var(--ar-ink); }
-.ar-body a { color: var(--ar-link); text-decoration: underline; text-underline-offset: 3px; }
+.ar-body a, .ar-body .ar-link { color: var(--ar-link); text-decoration: underline; text-underline-offset: 3px; }
+.ar-body .ar-link { cursor: help; } /* the editor's preview: the address on hover, no navigation */
 .ar-body figure { margin: 8px 0; display: grid; gap: 8px; }
 .ar-body figure img { display: block; width: 100%; height: auto; border-radius: 14px; background: var(--lp-band, #F1F7FC); }
 .ar-body figcaption { font-size: 14px; line-height: 1.5; color: var(--ar-soft); }

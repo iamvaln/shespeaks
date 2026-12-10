@@ -125,3 +125,6 @@ export function compareMarkup(source: string, translated: string): string[] {
 export function missingImages(body: string, existing: number[]): number[] {
   return [...new Set(signature(body).images)].filter((n) => !existing.includes(n));
 }
+
+/** The caption a translation proposes, unless it proposes none: an empty proposal never erases a caption she wrote. */
+export const proposedCaption = (proposed: string | undefined, current: string): string => (proposed?.trim() ? proposed : current);

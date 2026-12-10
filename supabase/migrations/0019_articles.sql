@@ -11,6 +11,7 @@ create table if not exists articles (
   lead_fr text, lead_en text,
   body_fr text, body_en text,
   translation_basis text,
+  next_photo_num integer not null default 1, -- the number the next image takes: a counter, so a deleted number (even the last) never comes back
   created_at timestamp not null default (now() at time zone 'utc'),
   updated_at timestamp not null default (now() at time zone 'utc')
 );

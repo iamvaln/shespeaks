@@ -7,12 +7,14 @@ import type { Locale } from '@/lib/questions';
 
 export type BodyPhoto = { id: number; num: number; caption: string | null; captionLang: Locale | null };
 
-function inline(c: Inline[]): ReactNode {
+/** `preview`: a link looks like one and shows its address, but does not leave the editor (and the text not yet saved). */
+function inline(c: Inline[], preview: boolean): ReactNode {
   return c.map((x, i) => {
     if (x.t === 'text') return <Fragment key={i}>{x.v}</Fragment>;
-    if (x.t === 'strong') return <strong key={i}>{inline(x.c)}</strong>;
-    if (x.t === 'em') return <em key={i}>{inline(x.c)}</em>;
-    return x.href.startsWith('/') ? <Link key={i} href={x.href}>{inline(x.c)}</Link> : <a key={i} href={x.href}>{inline(x.c)}</a>;
+    if (x.t === 'strong') return <strong key={i}>{inline(x.c, preview)}</strong>;
+    if (x.t === 'em') return <em key={i}>{inline(x.c, preview)}</em>;
+    if (preview) return <span key={i} className="ar-link" title={x.href}>{inline(x.c, preview)}</span>;
+    return x.href.startsWith('/') ? <Link key={i} href={x.href}>{inline(x.c, preview)}</Link> : <a key={i} href={x.href}>{inline(x.c, preview)}</a>;
   });
 }
 
@@ -21,9 +23,9 @@ export function ArticleBody({ body, photos, lang, preview = false }: { body: str
   return (
     <div className="ar-body">
       {parseBody(body).map((b, i) => {
-        if (b.t === 'p') return <p key={i}>{inline(b.c)}</p>;
-        if (b.t === 'h') return <h2 key={i}>{inline(b.c)}</h2>;
-        if (b.t === 'quote') return <blockquote key={i}><p>{inline(b.c)}</p></blockquote>;
+        if (b.t === 'p') return <p key={i}>{inline(b.c, preview)}</p>;
+        if (b.t === 'h') return <h2 key={i}>{inline(b.c, preview)}</h2>;
+        if (b.t === 'quote') return <blockquote key={i}><p>{inline(b.c, preview)}</p></blockquote>;
         const p = photos.find((x) => x.num === b.num);
         if (!p) return preview ? <p key={i} className="ar-missing">[image {b.num}] : cette image n’existe pas (ou plus) dans l’article.</p> : null;
         const captionLang = p.captionLang && p.captionLang !== lang ? p.captionLang : undefined;

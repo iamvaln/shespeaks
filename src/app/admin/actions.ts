@@ -23,7 +23,7 @@ import { saveTalk } from '@/lib/talks';
 import { deleteTalkPhoto, filesOfCandidate, moveTalkPhoto } from '@/lib/talk-photos';
 import { createArticle, deleteArticle, getArticle, saveArticle, setPublished, type ArticleFields } from '@/lib/articles';
 import { articlePhotos, deleteArticlePhoto, setCaptions, setCover } from '@/lib/article-photos';
-import { translateArticle, type Translation } from '@/lib/ai-translate';
+import { refundable, translateArticle, type Translation } from '@/lib/ai-translate';
 import { providerConfigured } from '@/lib/ai-topics';
 import { checkTranslateRate, refundTranslateRate } from '@/lib/ratelimit';
 
@@ -564,8 +564,8 @@ export async function translateArticleAction(f: FormData): Promise<{ ok: true; t
   const captions = (await articlePhotos(a.id)).map((p) => ({ num: p.num, text: oneLine(str(f, `caption_${from}_${p.id}`)) }));
   const r = await translateArticle({ from, to, title, lead, body, captions }, provider);
   if (!r.ok) {
-    console.error('[ai] article translation failed', { article: a.id, provider, reason: r.reason });
-    if (r.reason === 'failed') await refundTranslateRate(coach.id).catch(() => {});
+    console.error('[ai] article translation failed', { article: a.id, provider, reason: r.reason, detail: r.detail });
+    if (refundable(r)) await refundTranslateRate(coach.id).catch(() => {}); // a timeout is not given back: the model was billed
     return { ok: false, msg: `${name} : ${TRANSLATE_MESSAGE[r.reason] ?? TRANSLATE_MESSAGE.failed}` };
   }
   console.log('[ai] article translation', { article: a.id, provider, model: r.model, inputTokens: r.inputTokens, outputTokens: r.outputTokens });

@@ -65,6 +65,15 @@ test('images are numbered in their article, numbers never reused', { skip }, asy
   assert.equal((await ap.addArticlePhoto(await article(), await JPG())).num, 1, 'each article counts from 1');
 });
 
+test('the last image deleted: its number is not given to the next one (the body may still place it)', { skip }, async () => {
+  const a = await article();
+  await ap.addArticlePhoto(a, await JPG());
+  await ap.addArticlePhoto(a, await JPG());
+  const three = await ap.addArticlePhoto(a, await JPG());
+  await ap.deleteArticlePhoto(a, three.id);
+  assert.equal((await ap.addArticlePhoto(a, await JPG())).num, 4, '[image 3] in the text must not silently show the new photo');
+});
+
 test('one cover at a time; captions trimmed, blank is none', { skip }, async () => {
   const a = await article();
   const x = await ap.addArticlePhoto(a, await JPG());

@@ -26,9 +26,11 @@ export async function addArticlePhoto(articleId: number, data: Buffer): Promise<
   await putObject(filename, img.data, 'image/jpeg');
   try {
     return await tx(async () => {
-      // two images sent at once must not take the same number
-      await get('SELECT pg_advisory_xact_lock(hashtext(?))', `article_photos:${articleId}`);
-      const num = (await get<{ n: number }>('SELECT COALESCE(MAX(num), 0) + 1 AS n FROM article_photos WHERE article_id = ?', articleId))!.n;
+      // the article's counter, not MAX(num) + 1: deleting the last image must not hand its number to the next one while the text may
+      // still place it. The row lock also keeps two images sent at once from taking the same number.
+      const taken = await get<{ n: number }>('UPDATE articles SET next_photo_num = next_photo_num + 1 WHERE id = ? RETURNING next_photo_num - 1 AS n', articleId);
+      if (!taken) throw new Error(`article ${articleId} not found`);
+      const num = taken.n;
       const id = await insert(
         'INSERT INTO article_photos (article_id, num, filename, mime, size, width, height) VALUES (?, ?, ?, ?, ?, ?, ?)',
         articleId, num, filename, 'image/jpeg', img.data.length, img.width, img.height,
