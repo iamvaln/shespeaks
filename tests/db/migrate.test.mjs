@@ -242,3 +242,18 @@ test('0018 creates talks and talk_photos; one talk per candidate and event', { s
     assert.equal((await s`select count(*)::int as n from talk_photos`)[0].n, 0, 'photos go with the candidate');
   } finally { await s.end(); }
 });
+
+test('migration 0019: articles and their photos, one cover per article', { skip }, async () => {
+  const { url } = await freshDb();
+  assert.equal(cli(url, ['migrate']).status, 0);
+  const s = postgres(url, { max: 1, onnotice: () => {} });
+  try {
+    await assert.rejects(s`insert into articles (source_lang) values ('de')`, (e) => e.code === '23514', 'fr or en only');
+    const [{ id: a }] = await s`insert into articles (source_lang, title_fr) values ('fr', 'Bilan') returning id`;
+    await s`insert into article_photos (article_id, num, filename, mime, size, is_cover) values (${a}, 1, 'articles/1/a.jpg', 'image/jpeg', 10, 1)`;
+    await assert.rejects(s`insert into article_photos (article_id, num, filename, mime, size, is_cover) values (${a}, 2, 'articles/1/b.jpg', 'image/jpeg', 10, 1)`, (e) => e.code === '23505', 'one cover per article');
+    await assert.rejects(s`insert into article_photos (article_id, num, filename, mime, size) values (${a}, 1, 'articles/1/c.jpg', 'image/jpeg', 10)`, (e) => e.code === '23505', 'numbers unique per article');
+    await s`delete from articles where id = ${a}`;
+    assert.equal((await s`select count(*)::int as n from article_photos`)[0].n, 0, 'photos go with the article');
+  } finally { await s.end(); }
+});

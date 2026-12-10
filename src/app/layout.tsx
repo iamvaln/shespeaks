@@ -1,5 +1,7 @@
 import type { Metadata, Viewport } from 'next';
 import { getLocale } from '@/lib/locale';
+import { defaultShareImage } from '@/lib/proof';
+import { appUrl } from '@/lib/mail';
 import './globals.css';
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -10,6 +12,8 @@ export async function generateMetadata(): Promise<Metadata> {
       ? 'SheSpeaks supports young professionals and students in tech so they take the floor at tech events.'
       : 'SheSpeaks accompagne les jeunes professionnelles et les étudiantes de la tech pour qu’elles prennent la parole lors des événements tech.',
     robots: { index: true, follow: true },
+    // a page without an image of its own is shared with the site's (absolute: LinkedIn and WhatsApp fetch it from outside)
+    openGraph: { images: [`${appUrl().replace(/\/+$/, '')}${defaultShareImage(locale)}`] },
   };
 }
 export const viewport: Viewport = { width: 'device-width', initialScale: 1, themeColor: '#111528' };

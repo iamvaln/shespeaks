@@ -8,7 +8,7 @@ import { NavProgress } from './NavProgress';
 // The frame of the coach space: menu on the left (a drawer on a phone), a thin top bar with the search, then the page.
 const GROUPS: { title: string; items: { href: string; label: string; icon: IconName; exact?: boolean; badge?: boolean }[] }[] = [
   { title: 'Suivi', items: [{ href: '/admin', label: 'Tableau de bord', icon: 'dashboard', exact: true }, { href: '/admin/candidates', label: 'Candidates', icon: 'users', badge: true }] },
-  { title: 'Programme', items: [{ href: '/admin/events', label: 'Événements', icon: 'calendar' }, { href: '/admin/coaches', label: 'Coachs', icon: 'coach' }] },
+  { title: 'Programme', items: [{ href: '/admin/events', label: 'Événements', icon: 'calendar' }, { href: '/admin/coaches', label: 'Coachs', icon: 'coach' }, { href: '/admin/articles', label: 'Articles', icon: 'file' }] },
   { title: 'Réglages', items: [{ href: '/admin/settings', label: 'Paramètres', icon: 'sliders' }, { href: '/admin/emails', label: 'Emails', icon: 'mail' }] },
 ];
 const WIDE = '(min-width: 900px)';
