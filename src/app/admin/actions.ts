@@ -3,7 +3,7 @@ import { headers } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { revalidatePath } from 'next/cache';
 import { clearSession, consumeLoginToken, inviteCoach, requestLogin, requireCoach, setSession } from '@/lib/auth';
-import { all, get, insert, run, setSetting, STATUSES, type SettingKey } from '@/lib/db';
+import { all, get, insert, run, setSetting, STATUSES, tx, type SettingKey } from '@/lib/db';
 import { getCandidate, getRefs, getTracks, markUpdated, setStatus, type Candidate, type Coach } from '@/lib/data';
 import { healStuck, regenerateTracks } from '@/lib/diagnostic';
 import { suggestTracksFor } from '@/lib/ai-tracks';
@@ -14,11 +14,19 @@ import { selectPhoto } from '@/lib/photos';
 import { sendReminderNow } from '@/lib/reminders';
 import { checkVerifyRate, requestIp } from '@/lib/ratelimit';
 import { isEmail } from '@/lib/questions';
+import { forgetEmailsOf } from '@/lib/mail';
 import { statusRefusal } from '@/lib/status';
 import { exchangeLock, LOCK_MESSAGE, markHandled, mayChooseTrack, tracksWriteRefusal, reopenExchanges, requestPhoto, sendChoice, sendSubject, validatePhoto } from '@/lib/proposals';
 import { pitchToSave } from '@/lib/journey';
 import { postMessage } from '@/lib/messages';
 import { isoOrNull } from '@/lib/dates';
+import { saveTalk } from '@/lib/talks';
+import { deleteTalkPhoto, filesOfCandidate, moveTalkPhoto } from '@/lib/talk-photos';
+import { createArticle, deleteArticle, getArticle, saveArticle, setPublished, type ArticleFields } from '@/lib/articles';
+import { articlePhotos, deleteArticlePhoto, setCaptions, setCover } from '@/lib/article-photos';
+import { refundable, translateArticle, type Translation } from '@/lib/ai-translate';
+import { providerConfigured } from '@/lib/ai-topics';
+import { checkTranslateRate, refundTranslateRate } from '@/lib/ratelimit';
 
 const str = (f: FormData, k: string) => String(f.get(k) ?? '').trim();
 const num = (f: FormData, k: string) => Number(f.get(k));
@@ -63,7 +71,7 @@ export async function logoutAction() {
 
 // ---- candidate ---------------------------------------------------------------
 // A fiche has tabs (?tab=…); an action sends the coach back to the tab she was on.
-const TABS = ['reponses', 'pistes', 'notes', 'photos', 'plan'];
+const TABS = ['reponses', 'pistes', 'notes', 'photos', 'plan', 'site'];
 const cpath = (id: number, tab = '') => `/admin/candidates/${id}${TABS.includes(tab) ? `?tab=${tab}` : ''}`;
 
 /**
@@ -270,8 +278,12 @@ export async function deleteCandidateAction(f: FormData) {
   const id = num(f, 'id');
   if (str(f, 'confirm') !== 'SUPPRIMER') return back(cpath(id), 'Tape SUPPRIMER pour confirmer', true);
   if (await exchangeLock(id)) return back(cpath(id), 'Suppression impossible pendant les échanges : une proposition attend sa réponse, son sujet est approuvé ou sa candidature soumise.', true);
-  for (const p of await all<{ filename: string }>('SELECT filename FROM photos WHERE candidate_id=?', id)) await removeObject(p.filename);
-  await run('DELETE FROM candidates WHERE id=?', id);
+  const files = await filesOfCandidate(id); // candidacy and stage photos: the rows go with her by cascade, the files must be removed here
+  await tx(async () => {
+    await forgetEmailsOf(id); // the email log names her too (her emails, the coaches' notices, the digests): it goes with her
+    await run('DELETE FROM candidates WHERE id=?', id);
+  });
+  for (const name of files) await removeObject(name);
   return back('/admin/candidates', 'Candidate supprimée');
 }
 
@@ -288,20 +300,21 @@ export async function saveEventAction(f: FormData) {
   if (badDate(nz('cfp_close_date')) || badDate(nz('event_date'))) return back('/admin/events', 'Date non valide : choisis-la dans le calendrier (ou écris-la sous la forme 2026-11-15)', true);
   if (posterRaw && !safePoster(posterRaw)) return back('/admin/events', 'L’affiche doit être un chemin du site (/events/mon-affiche.jpg) ou une adresse https://', true);
   const ctx = await eventContext(f);
+  const ask = f.get('ask_transmission') === '1' ? 1 : 0; // the « Transmission » screen of the form, for this event's candidates
   if (id) {
     await run(
-      'UPDATE devfest_events SET title=?, name=?, poster_url=?, cfp_close_date=?, cfp_close_note=?, event_date=?, venue=?, submission_url=?, submission_label=?, theme=?, description=?, accepted_formats=?, themes=? WHERE id=?',
+      'UPDATE devfest_events SET title=?, name=?, poster_url=?, cfp_close_date=?, cfp_close_note=?, event_date=?, venue=?, submission_url=?, submission_label=?, theme=?, description=?, accepted_formats=?, themes=?, ask_transmission=? WHERE id=?',
       title || place, place, posterRaw || null, nz('cfp_close_date'), nz('cfp_close_note'), nz('event_date'), nz('venue'), nz('submission_url'), nz('submission_label'),
-      ctx.theme, ctx.description, ctx.accepted_formats, ctx.themes, id,
+      ctx.theme, ctx.description, ctx.accepted_formats, ctx.themes, ask, id,
     );
     return back('/admin/events', 'Événement mis à jour');
   }
   if (!title) return back('/admin/events', 'Le nom de l’événement est requis', true);
   const slug = (title).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
   if (!slug || (await get('SELECT 1 FROM devfest_events WHERE city=?', slug))) return back('/admin/events', 'Un événement portant ce nom existe déjà', true);
-  await run('INSERT INTO devfest_events (city,name,title,poster_url,cfp_close_date,cfp_close_note,event_date,venue,submission_url,submission_label,theme,description,accepted_formats,themes) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+  await run('INSERT INTO devfest_events (city,name,title,poster_url,cfp_close_date,cfp_close_note,event_date,venue,submission_url,submission_label,theme,description,accepted_formats,themes,ask_transmission) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
     slug, place || title, title, posterRaw || null, nz('cfp_close_date'), nz('cfp_close_note'), nz('event_date'), nz('venue'), nz('submission_url'), nz('submission_label'),
-    ctx.theme, ctx.description, ctx.accepted_formats, ctx.themes);
+    ctx.theme, ctx.description, ctx.accepted_formats, ctx.themes, ask);
   return back('/admin/events', 'Événement ajouté');
 }
 
@@ -433,4 +446,134 @@ export async function messageAction(f: FormData) {
   const raw = str(f, 'proposal_id');
   const r = await postMessage({ candidateId: id, author: 'coach', coachId: coach.id, proposalId: raw ? Number(raw) : null, body: String(f.get('body') ?? '') });
   return r.ok ? reply(f, cpath(id), 'Message envoyé : elle est prévenue par email') : r.error === 'Candidate introuvable' ? back('/admin/candidates', r.error, true) : reply(f, cpath(id), r.error, true);
+}
+
+// ---- « Sur le site »: her talk on the public site --------------------------------
+/** The public pages read the database on every visit; the fiche is refreshed by reply(). */
+const refreshPublic = () => { revalidatePath('/'); revalidatePath('/talks', 'layout'); revalidatePath('/articles', 'layout'); };
+
+export async function saveTalkAction(f: FormData) {
+  await requireCoach();
+  const id = num(f, 'id');
+  const r = await saveTalk(id, {
+    published: f.get('published') === '1', public_name: oneLine(str(f, 'public_name')),
+    tagline_fr: oneLine(str(f, 'tagline_fr')), tagline_en: oneLine(str(f, 'tagline_en')),
+    summary_fr: str(f, 'summary_fr'), summary_en: str(f, 'summary_en'), testimonial_fr: str(f, 'testimonial_fr'), testimonial_en: str(f, 'testimonial_en'),
+  });
+  if (!r.ok) return reply(f, cpath(id, 'site'), r.msg, true);
+  refreshPublic();
+  return reply(f, cpath(id, 'site'), f.get('published') === '1' ? 'Enregistré : son talk est sur le site' : 'Enregistré (pas publié)');
+}
+
+export async function talkPhotoAction(f: FormData) {
+  await requireCoach();
+  const id = num(f, 'id');
+  const talkId = num(f, 'talk_id');
+  const photoId = num(f, 'photo_id');
+  if (!(await get('SELECT 1 FROM talks WHERE id = ? AND candidate_id = ?', talkId, id))) return reply(f, cpath(id, 'site'), 'Talk introuvable', true);
+  const op = str(f, 'op');
+  if (op === 'delete') await deleteTalkPhoto(talkId, photoId);
+  else if (op === 'up' || op === 'down') await moveTalkPhoto(talkId, photoId, op === 'up' ? -1 : 1);
+  else return reply(f, cpath(id, 'site'), 'Action inconnue', true);
+  refreshPublic();
+  return reply(f, cpath(id, 'site'), op === 'delete' ? 'Photo retirée' : 'Ordre enregistré');
+}
+
+// ---- articles ----------------------------------------------------------------------
+const apath = (id: number) => `/admin/articles/${id}`;
+const ARTICLE_FIELDS = ['title_fr', 'title_en', 'lead_fr', 'lead_en', 'body_fr', 'body_en'] as const;
+/** The body keeps its line breaks (paragraphs, headings): only its ends are trimmed. */
+const longText = (f: FormData, k: string) => String(f.get(k) ?? '').replace(/\r\n?/g, '\n').trim();
+
+export async function createArticleAction(f: FormData) {
+  await requireCoach();
+  const id = await createArticle(str(f, 'source_lang') === 'en' ? 'en' : 'fr');
+  redirect(apath(id));
+}
+
+/** Both languages and the captions of its images, as typed (a proposed translation is saved only here, after she read it). */
+export async function saveArticleAction(f: FormData) {
+  await requireCoach();
+  const id = num(f, 'id');
+  const fields = Object.fromEntries(ARTICLE_FIELDS.map((k) => [k, k.startsWith('title') ? oneLine(str(f, k)) : longText(f, k)])) as ArticleFields;
+  const r = await saveArticle(id, fields);
+  if (!r.ok) return reply(f, apath(id), r.msg, true);
+  for (const p of await articlePhotos(id)) {
+    if (f.has(`caption_fr_${p.id}`) || f.has(`caption_en_${p.id}`)) await setCaptions(id, p.id, oneLine(str(f, `caption_fr_${p.id}`)), oneLine(str(f, `caption_en_${p.id}`)));
+  }
+  refreshPublic();
+  return reply(f, apath(id), 'Article enregistré');
+}
+
+export async function publishArticleAction(f: FormData) {
+  await requireCoach();
+  const id = num(f, 'id');
+  const on = str(f, 'on') === '1';
+  const r = await setPublished(id, on);
+  if (!r.ok) return reply(f, apath(id), r.msg, true);
+  refreshPublic();
+  return reply(f, apath(id), on ? 'Article publié : il est sur le site.' : 'Article dépublié : il n’est plus sur le site.');
+}
+
+export async function deleteArticleAction(f: FormData) {
+  await requireCoach();
+  const id = num(f, 'id');
+  if (str(f, 'confirm') !== 'SUPPRIMER') return back(apath(id), 'Tape SUPPRIMER pour confirmer', true);
+  await deleteArticle(id);
+  refreshPublic();
+  return back('/admin/articles', 'Article supprimé');
+}
+
+/** An image of the article: make it the cover, take the cover off, or delete it (its file too). */
+export async function articlePhotoAction(f: FormData) {
+  await requireCoach();
+  const id = num(f, 'id');
+  const photoId = num(f, 'photo_id');
+  if (!(await articlePhotos(id)).some((p) => p.id === photoId)) return reply(f, apath(id), 'Image introuvable', true);
+  const op = str(f, 'op');
+  if (op === 'cover') await setCover(id, photoId);
+  else if (op === 'uncover') await setCover(id, null);
+  else if (op === 'delete') await deleteArticlePhoto(id, photoId);
+  else return reply(f, apath(id), 'Action inconnue', true);
+  refreshPublic();
+  return reply(f, apath(id), op === 'delete' ? 'Image supprimée' : op === 'cover' ? 'Couverture choisie' : 'Plus de couverture');
+}
+
+const TRANSLATE_MESSAGE: Record<string, string> = {
+  disabled: 'La traduction par IA n’est pas activée sur ce serveur (clé API manquante).',
+  limited: 'Limite de 20 traductions par jour atteinte. Réessaie demain.',
+  too_long: 'Texte trop long pour une traduction (30 000 caractères au plus). Rien n’a changé.',
+  refused: 'Le modèle n’a pas pu traduire ce texte. Rien n’a changé.',
+  truncated: 'La traduction est restée incomplète (texte trop long ?). Réessaie ; rien n’a changé.',
+  empty: 'Le modèle n’a rien rendu d’utilisable. Réessaie dans un instant ; rien n’a changé.',
+  failed: 'Le service d’IA n’a pas répondu. Réessaie dans un instant ; rien n’a changé.',
+};
+
+/**
+ * « Proposer la traduction »: the source language as typed in the form (saved or not) → the other language, sent back to fill the form.
+ * Nothing is saved here: she reads, corrects, then saves.
+ */
+export async function translateArticleAction(f: FormData): Promise<{ ok: true; translation: Translation; warnings: string[] } | { ok: false; msg: string }> {
+  const coach = await requireCoach();
+  const a = await getArticle(num(f, 'id'));
+  if (!a) return { ok: false, msg: 'Article introuvable.' };
+  const provider: AiProvider = str(f, 'provider') === 'openai' ? 'openai' : 'claude';
+  const name = provider === 'openai' ? 'OpenAI' : 'Claude';
+  const from = a.source_lang;
+  const to = from === 'fr' ? 'en' : 'fr';
+  const title = oneLine(str(f, `title_${from}`));
+  const lead = longText(f, `lead_${from}`);
+  const body = longText(f, `body_${from}`);
+  if (!title && !lead && !body) return { ok: false, msg: `Écris d’abord le texte en ${from === 'fr' ? 'français' : 'anglais'}.` };
+  if (!providerConfigured(provider)) return { ok: false, msg: `${name} : ${TRANSLATE_MESSAGE.disabled}` };
+  if (!(await checkTranslateRate(coach.id)).ok) return { ok: false, msg: TRANSLATE_MESSAGE.limited };
+  const captions = (await articlePhotos(a.id)).map((p) => ({ num: p.num, text: oneLine(str(f, `caption_${from}_${p.id}`)) }));
+  const r = await translateArticle({ from, to, title, lead, body, captions }, provider);
+  if (!r.ok) {
+    console.error('[ai] article translation failed', { article: a.id, provider, reason: r.reason, detail: r.detail });
+    if (refundable(r)) await refundTranslateRate(coach.id).catch(() => {}); // a timeout is not given back: the model was billed
+    return { ok: false, msg: `${name} : ${TRANSLATE_MESSAGE[r.reason] ?? TRANSLATE_MESSAGE.failed}` };
+  }
+  console.log('[ai] article translation', { article: a.id, provider, model: r.model, inputTokens: r.inputTokens, outputTokens: r.outputTokens });
+  return { ok: true, translation: r.translation, warnings: r.warnings };
 }

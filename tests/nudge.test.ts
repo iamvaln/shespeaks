@@ -25,3 +25,13 @@ test('the coach digest says what to follow, that she got a reminder by email, an
   const two = coachStalledDigest('Valentine', [item, { ...item, name: 'Bea', email: null, waUrl: null }]);
   assert.match(two.subject, /^À suivre\s?: 2 candidates n’ont pas fini leur formulaire$/u);
 });
+
+test('where she stopped, for the WhatsApp nudge: the « Transmission » screen when her event asks it', async () => {
+  const { screenLabelFor } = await import('../src/lib/progress.ts');
+  const { SCREENS } = await import('../src/lib/questions.ts');
+  const onTransmission = { branch: 'A' as const, current_screen: 'transmission', locale: 'fr' as const };
+  assert.equal(screenLabelFor(onTransmission, true), SCREENS.transmission.title.fr, 'her event asks it: she is told she stopped on « Transmission »');
+  assert.equal(screenLabelFor(onTransmission, false), SCREENS.a1.title.fr, 'switch off since: she resumes on the next screen of her branch');
+  assert.equal(screenLabelFor({ branch: null, current_screen: 'transmission', locale: 'en' }, true), SCREENS.transmission.title.en);
+  assert.equal(screenLabelFor({ branch: 'B', current_screen: 'diag1', locale: 'fr' }), SCREENS.diag1.title.fr, 'other screens unchanged');
+});

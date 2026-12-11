@@ -2,7 +2,7 @@
 import { logText } from './maillog.ts';
 import crypto from 'node:crypto';
 import { after } from 'next/server.js';
-import { run } from './db.ts';
+import { get, run } from './db.ts';
 import { resolveAppUrl } from './env.ts';
 import { typoFr } from './text.ts';
 import type { Locale } from './questions.ts';
@@ -90,6 +90,17 @@ export async function sendMail(m: Mail): Promise<'sent' | 'logged' | 'failed'> {
     console.error('[mail] could not write email_log', e);
   }
   return status;
+}
+
+/**
+ * Erase a candidate from the email log, before her dossier is deleted: the emails tied to her dossier, those sent to her address without
+ * one (her access links), and the coaches' digests that name her address. Run it while her dossier still exists: it reads her email there.
+ */
+export async function forgetEmailsOf(candidateId: number): Promise<void> {
+  const c = await get<{ email: string | null }>('SELECT email FROM candidates WHERE id=?', candidateId);
+  const email = c?.email?.trim().toLowerCase() || null;
+  if (email) await run('DELETE FROM email_log WHERE candidate_id=? OR lower(to_addr)=? OR position(? in lower(body_text)) > 0', candidateId, email, email);
+  else await run('DELETE FROM email_log WHERE candidate_id=?', candidateId);
 }
 
 /** Run email work after the HTTP response has been sent (Vercel keeps the function alive via waitUntil). */

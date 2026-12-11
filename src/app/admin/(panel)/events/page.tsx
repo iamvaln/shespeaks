@@ -51,6 +51,10 @@ function EventFields({ e, domains }: { e?: Awaited<ReturnType<typeof listEvents>
           {domains.map((d) => <label key={d.value} className="a-check" style={{ fontWeight: 400 }}><input type="checkbox" name="themes" value={d.value} defaultChecked={themes.includes(d.value)} /><span>{d.label.fr}</span></label>)}
         </div>
       </fieldset>
+      <label className="a-check a-span" style={{ fontWeight: 400 }}>
+        <input type="checkbox" name="ask_transmission" value="1" defaultChecked={e?.ask_transmission === 1} />
+        <span><strong>Poser les questions de transmission</strong><span className="a-muted" style={{ display: 'block' }}>Ajoute l’écran « Transmission » (4 questions) au formulaire des candidates de cet événement.</span></span>
+      </label>
     </div>
   );
 }

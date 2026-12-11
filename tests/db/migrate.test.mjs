@@ -225,3 +225,46 @@ test('a fresh database gets both posters from the seed, and the files exist', { 
   assert.deepEqual(rows, { yaounde: '/events/devfest-yaounde-2026.jpg', douala: '/events/devfest-douala-2026.jpg', bamenda: null });
   for (const u of [rows.yaounde, rows.douala]) assert.ok(fs.existsSync(path.join('public', u)), `${u} is missing from public/`);
 });
+
+test('0018 creates talks and talk_photos; one talk per candidate and event', { skip }, async () => {
+  const { url } = await freshDb();
+  assert.equal(cli(url, ['migrate']).status, 0);
+  const s = postgres(url, { max: 1, onnotice: () => {} });
+  try {
+    const [{ id: ev }] = await s`insert into devfest_events (city, name) values ('yaounde', 'Yaoundé') returning id`;
+    const [{ id: c }] = await s`insert into candidates (token) values ('t0018') returning id`;
+    const [{ id: talk }] = await s`insert into talks (candidate_id, event_id) values (${c}, ${ev}) returning id`;
+    await s`insert into talk_photos (talk_id, filename, mime, size, is_portrait) values (${talk}, 'talks/1/a.jpg', 'image/jpeg', 10, 1)`;
+    await assert.rejects(s`insert into talks (candidate_id, event_id) values (${c}, ${ev})`, (e) => e.code === '23505');
+    await assert.rejects(s`insert into talk_photos (talk_id, filename, mime, size, is_portrait) values (${talk}, 'talks/1/b.jpg', 'image/jpeg', 10, 1)`, (e) => e.code === '23505', 'one portrait per talk');
+    await s`insert into talk_photos (talk_id, filename, mime, size) values (${talk}, 'talks/1/c.jpg', 'image/jpeg', 10), (${talk}, 'talks/1/d.jpg', 'image/jpeg', 10)`;
+    await s`delete from candidates where id = ${c}`;
+    assert.equal((await s`select count(*)::int as n from talk_photos`)[0].n, 0, 'photos go with the candidate');
+  } finally { await s.end(); }
+});
+
+test('migration 0019: articles and their photos, one cover per article', { skip }, async () => {
+  const { url } = await freshDb();
+  assert.equal(cli(url, ['migrate']).status, 0);
+  const s = postgres(url, { max: 1, onnotice: () => {} });
+  try {
+    await assert.rejects(s`insert into articles (source_lang) values ('de')`, (e) => e.code === '23514', 'fr or en only');
+    const [{ id: a }] = await s`insert into articles (source_lang, title_fr) values ('fr', 'Bilan') returning id`;
+    await s`insert into article_photos (article_id, num, filename, mime, size, is_cover) values (${a}, 1, 'articles/1/a.jpg', 'image/jpeg', 10, 1)`;
+    await assert.rejects(s`insert into article_photos (article_id, num, filename, mime, size, is_cover) values (${a}, 2, 'articles/1/b.jpg', 'image/jpeg', 10, 1)`, (e) => e.code === '23505', 'one cover per article');
+    await assert.rejects(s`insert into article_photos (article_id, num, filename, mime, size) values (${a}, 1, 'articles/1/c.jpg', 'image/jpeg', 10)`, (e) => e.code === '23505', 'numbers unique per article');
+    await s`delete from articles where id = ${a}`;
+    assert.equal((await s`select count(*)::int as n from article_photos`)[0].n, 0, 'photos go with the article');
+  } finally { await s.end(); }
+});
+
+test('migration 0020: events get ask_transmission, off unless a coach turns it on', { skip }, async () => {
+  const { url } = await freshDb();
+  assert.equal(cli(url, ['migrate']).status, 0);
+  const s = postgres(url, { max: 1, onnotice: () => {} });
+  try {
+    await s`insert into devfest_events (city, name) values ('iwd-yaounde-2027', 'Yaoundé')`;
+    assert.deepEqual((await s`select ask_transmission from devfest_events`).map((r) => r.ask_transmission), [0]);
+    await assert.rejects(s`update devfest_events set ask_transmission = null`, (e) => e.code === '23502', 'never null');
+  } finally { await s.end(); }
+});

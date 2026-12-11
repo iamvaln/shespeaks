@@ -7,7 +7,7 @@ import {
   eventLabelFor, eventFor, getAnswers, getCandidate, getCoach, getPhotos, getRefs, getSubject, getTracks, listCoaches,
 } from '@/lib/data';
 import {
-  APPLICATION_STATES, AUDIENCES, FORMATS, SCREENS, SELF_CHECKS, flowFor, labelOf, resolveOptions, resumeScreen, visibleQuestions, type Answer, type Question,
+  APPLICATION_STATES, AUDIENCES, FORMATS, SCREENS, SELF_CHECKS, asksTransmission, flowFor, hasTransmissionAnswers, labelOf, resolveOptions, resumeScreen, visibleQuestions, type Answer, type Question,
 } from '@/lib/questions';
 import { buildRoadmap } from '@/lib/roadmap';
 import { RoadmapView } from '@/components/RoadmapView';
@@ -36,6 +36,8 @@ import { initials, wordCount } from '@/lib/text';
 import { appUrl } from '@/lib/mail';
 import { admissionOpen } from '@/lib/calendar';
 import { ficheTabs, tracksInOwnTab } from '@/lib/fiche-tabs';
+import { SiteTab } from './SiteTab';
+import { hasTalk } from '@/lib/talks';
 import { todayIso } from '@/lib/dates';
 import { getSetting } from '@/lib/db';
 import { CHOOSE_AFTER_HER, journeyOf, listProposals, lockOf, LOCK_MESSAGE, needsChoice, NEEDS_CHOICE } from '@/lib/proposals';
@@ -109,8 +111,9 @@ export default async function Fiche({ params, searchParams }: { params: Promise<
     ? { title: (chosenWithIdeas.payload as ChoicePayload).items[chosenWithIdeas.response_choice ?? -1]?.title ?? '', ideas: chosenWithIdeas.response_data }
     : null;
   // her form is not finished and still open: the coach can nudge her on WhatsApp with a message ready to send (#47)
+  const asks = asksTransmission(c.city, refs); // her event asks the transmission questions: the step count, the resume screen, the nudge
   const nudgeUrl = !c.completed_at && (await admission(c)).open
-    ? finishFormWhatsApp({ whatsapp: c.whatsapp, name: c.name, locale: c.locale, screenLabel: screenLabelFor(c), resumeUrl: `${appUrl()}/reprendre/${c.token}` })
+    ? finishFormWhatsApp({ whatsapp: c.whatsapp, name: c.name, locale: c.locale, screenLabel: screenLabelFor(c, asks), resumeUrl: `${appUrl()}/reprendre/${c.token}` })
     : null;
   const subjectReady = !!subject?.title?.trim() && !!subject?.abstract?.trim();
   const waitsForChoice = needsChoice(c.branch, exchanges); // A and B: « Choisir » and the send of the subject are greyed until she has chosen one of the tracks sent
@@ -155,7 +158,7 @@ export default async function Fiche({ params, searchParams }: { params: Promise<
   const wa = (c.whatsapp ?? '').replace(/[^\d]/g, '');
   const now = new Date();
 
-  const TABS = ficheTabs({ hasTracks, tracksReadOnly, tracksSent, hasPlan: !!rm, notes: notes.length, photos: photos.length }).map((t) => [t.id, t.label, t.count] as [string, string, number | null]);
+  const TABS = ficheTabs({ hasTracks, tracksReadOnly, tracksSent, hasPlan: !!rm, notes: notes.length, photos: photos.length, onStage: c.status === 'jour_j', hasTalk: await hasTalk(id) }).map((t) => [t.id, t.label, t.count] as [string, string, number | null]);
   const tab = TABS.some(([t]) => t === one(sp.tab)) ? one(sp.tab) : 'sujet';
   const tabHref = (t: string) => `/admin/candidates/${id}${t === 'sujet' ? '' : `?tab=${t}`}`;
 
@@ -167,8 +170,9 @@ export default async function Fiche({ params, searchParams }: { params: Promise<
     return String(v);
   };
   const question = (sid: 'profile' | 'diag2', code: string) => SCREENS[sid].questions.find((q) => q.code === code)!;
-  const screens = flowFor(c.branch).filter((s) => SCREENS[s].kind === 'form' || SCREENS[s].kind === 'draft');
-  const progress = c.completed_at ? null : screenProgress(c);
+  // the « Transmission » group shows her answers only: none for a dossier from before the switch, and they stay if a coach turns it off
+  const screens = flowFor(c.branch, hasTransmissionAnswers(a)).filter((s) => SCREENS[s].kind === 'form' || SCREENS[s].kind === 'draft');
+  const progress = c.completed_at ? null : screenProgress(c, asks);
   const stage = STAGES.indexOf(c.status);
   const stageLabel = (s: string) => statusLabel(s);
 
@@ -578,7 +582,7 @@ export default async function Fiche({ params, searchParams }: { params: Promise<
                 return (
                   <div key={sid} className="a-qa-group">
                     <h2 className="a-eyebrow" style={{ color: 'var(--amber-text)' }}>{s.title.fr}</h2>
-                    <dl className="a-qa">{visibleQuestions(s, a).map((q) => (<div key={q.code}><dt>{q.label.fr}</dt><dd>{fmtVal(q, a[q.code])}</dd></div>))}</dl>
+                    <dl className="a-qa">{visibleQuestions(s, a).filter((q) => q.code !== 'T5' || a.T5 !== undefined).map((q) => (<div key={q.code}><dt>{q.label.fr}</dt><dd>{fmtVal(q, a[q.code])}</dd></div>))}</dl>
                   </div>
                 );
               })}
@@ -661,6 +665,8 @@ export default async function Fiche({ params, searchParams }: { params: Promise<
             </Fold>
           )}
 
+          {tab === 'site' && <SiteTab id={id} />}
+
           {tab === 'plan' && rm && (
             <Fold id="h-plan" title="Plan de route" card={false} bodyClassName="">
               <p className="a-muted" style={{ margin: '0 0 12px' }}>Le plan de route tel que la candidate le voit.</p>
@@ -679,7 +685,7 @@ export default async function Fiche({ params, searchParams }: { params: Promise<
               <dt>Langue du talk</dt><dd>{fmtVal(question('diag2', 'P5'), a['P5'])}</dd>
               <dt>Interface</dt><dd>{c.locale === 'en' ? 'En anglais' : 'En français'}</dd>
               <dt>Inscrite le</dt><dd>{fmtDate(c.created_at, 'fr', DATE_TIME)}</dd>
-              <dt>Formulaire</dt><dd>{c.completed_at ? `Terminé le ${fmtDate(c.completed_at, 'fr', DATE_TIME)}` : `Pas terminé : écran « ${SCREENS[resumeScreen(c.branch, c.current_screen)]?.title.fr ?? c.current_screen} »`}</dd>
+              <dt>Formulaire</dt><dd>{c.completed_at ? `Terminé le ${fmtDate(c.completed_at, 'fr', DATE_TIME)}` : `Pas terminé : écran « ${SCREENS[resumeScreen(c.branch, c.current_screen, asks)]?.title.fr ?? c.current_screen} »`}</dd>
             </dl>
           </Fold>
 

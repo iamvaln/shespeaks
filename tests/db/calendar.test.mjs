@@ -100,10 +100,10 @@ test('after the last day to send an interest nobody starts or goes on, unless th
   const late = fresh();
   assert.deepEqual(await diag.submitScreen(null, 'profile', profile(late.box, 'ouvert'), 'fr', late.ip), { ok: false, errors: {}, fatal: 'closed', closedOn: day(-1) });
   assert.equal((await raw`select count(*)::int as n from candidates`)[0].n, before + 1, 'no dossier is created once closed');
-  assert.deepEqual(await diag.submitScreen(token, 'diag2', { D4: 'atelier', P5: 'fr', D5: '1-2', D6: 'A' }, 'fr'), { ok: false, errors: {}, fatal: 'closed', closedOn: day(-1) }, 'an unfinished form is closed too');
+  assert.deepEqual(await diag.submitScreen(token, 'diag2', { D4: 'atelier', P5: 'fr', D5: '1-2', D6: 'A', T5: 'non' }, 'fr'), { ok: false, errors: {}, fatal: 'closed', closedOn: day(-1) }, 'an unfinished form is closed too');
 
   await raw`update candidates set admitted_late_at = now() at time zone 'utc' where token = ${token}`;
-  assert.equal((await diag.submitScreen(token, 'diag2', { D4: 'atelier', P5: 'fr', D5: '1-2', D6: 'A' }, 'fr')).ok, true, 'admitted: she goes on');
+  assert.equal((await diag.submitScreen(token, 'diag2', { D4: 'atelier', P5: 'fr', D5: '1-2', D6: 'A', T5: 'non' }, 'fr')).ok, true, 'admitted: she goes on');
   assert.equal((await diag.submitScreen(null, 'profile', profile(late.box, 'ouvert'), 'fr', late.ip)).fatal, 'closed', 'admission is for her only');
 
   await db.setSetting('interest_deadline', 'bientôt');
@@ -151,7 +151,7 @@ test('reminders to finish the form stop once it is closed, unless she was admitt
 
 // ---- finishing the form ----------------------------------------------------------------------------------------------------------
 const DIAG1 = { D1: 'premiere', D2: 2, D3: ['legitime', 'trac'] };
-const DIAG2 = { D4: 'atelier', P5: 'fr', D5: '1-2', D6: 'B' };
+const DIAG2 = { D4: 'atelier', P5: 'fr', D5: '1-2', D6: 'B', T5: 'non' };
 async function walkToLastScreen() {
   const { box, ip } = fresh();
   const first = await diag.submitScreen(null, 'profile', profile(box, 'ouvert'), 'fr', ip);

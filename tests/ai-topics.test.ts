@@ -415,3 +415,15 @@ test('the coach\'s notes for this candidate come first: fenced, one line, capped
   const none = buildPrompt({ ...base, brief: '   ' });
   assert.ok(!none.user.includes('precisions_de_la_coach') && !/précisions de la coach/.test(none.system));
 });
+
+test('facts carry what she already transmits, never the « marraine » answer', () => {
+  const plain = (s: string) => s.replace(/[  ]/g, ' ');
+  const text = plain(facts({ ...base, answers: { ...base.answers, T1: ['mentorat', 'reseaux'], T2: 'J’ai aidé une amie, joignable au 699 99 99 99', T3: 'Git en une heure', T4: ['atelier'], T5: 'oui' } }).join('\n'));
+  assert.match(text, /Où transmets-tu déjà ce que tu sais \? : Mentorat d’une personne, Réseaux sociaux, blog, vidéos/);
+  assert.match(text, /aidé quelqu’un à progresser : J’ai aidé une amie, joignable au \[numéro masqué\]/);
+  assert.match(text, /en une heure \? : Git en une heure/);
+  assert.match(text, /le plus à l’aise pour transmettre \? : Un atelier pratique/);
+  assert.doesNotMatch(text, /accompagner à ton tour|Oui/);
+  const none = plain(facts(base).join('\n'));
+  assert.doesNotMatch(none, /transmet/, 'nothing when she was not asked');
+});

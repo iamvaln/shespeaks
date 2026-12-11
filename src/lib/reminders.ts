@@ -3,7 +3,7 @@
 import { all, get, getSetting, run } from './db.ts';
 import { claimReminder, eventLabel, getCandidate, listEvents, type Candidate } from './data.ts';
 import { appUrl, candidateProposalReminder, candidateReminder, coachStalledDigest, sendMail, type StalledItem } from './mail.ts';
-import { SCREENS, flowFor, resumeScreen } from './questions.ts';
+import { screenLabelFor, screenProgress, transmissionFor } from './progress.ts';
 import { coachRecipients } from './diagnostic.ts';
 import { mailboxKey } from './contact.ts';
 import { countsAsSubmitted } from './proposals.ts';
@@ -24,18 +24,9 @@ export interface ReminderReport {
   due: { id: number; name: string; tier: number }[];
 }
 
-export function screenProgress(c: Pick<Candidate, 'branch' | 'current_screen'>) {
-  const flow = flowFor(c.branch);
-  const current = resumeScreen(c.branch, c.current_screen);
-  const idx = Math.max(0, flow.indexOf(current));
-  return { done: idx + 1, total: (c.branch ? flow.length : 5) + 1, label: SCREENS[current]?.title.fr ?? current };
-}
+export { screenLabelFor, screenProgress } from './progress.ts';
 
 /** The screen where she stopped, in her language (for what is written to her). */
-export function screenLabelFor(c: Pick<Candidate, 'branch' | 'current_screen' | 'locale'>): string {
-  const current = resumeScreen(c.branch, c.current_screen);
-  return SCREENS[current]?.title[c.locale] ?? current;
-}
 
 export async function runReminders(now = new Date()): Promise<ReminderReport> {
   const report: ReminderReport = { checked: 0, candidateEmails: 0, coachAlerts: 0, proposalReminders: 0, due: [] };
@@ -67,7 +58,7 @@ export async function runReminders(now = new Date()): Promise<ReminderReport> {
     if (!(await claimReminder(c.id, c.reminders_sent))) continue;
     report.due.push({ id: c.id, name: c.name ?? '', tier });
 
-    const prog = screenProgress(c);
+    const prog = screenProgress(c, transmissionFor(c, events));
     // One reminder email per mailbox and run: candidates parked on one address (a lost cookie and a second start, or an address
     // someone else typed) must not multiply what that inbox receives. The coaches' digest below still lists every candidate.
     const box = c.email ? mailboxKey(c.email) : '';
@@ -80,7 +71,7 @@ export async function runReminders(now = new Date()): Promise<ReminderReport> {
     const item: StalledItem = {
       name: c.name ?? '', eventLabel: eventLabel(c, events), whatsapp: c.whatsapp ?? '', email: c.email, screenLabel: prog.label,
       hoursIdle: Math.round(hoursBetween(now, toDate(c.last_activity_at))), tier, url: `${appUrl()}/admin/candidates/${c.id}`,
-      waUrl: finishFormWhatsApp({ whatsapp: c.whatsapp, name: c.name, locale: c.locale, screenLabel: screenLabelFor(c), resumeUrl: `${appUrl()}/reprendre/${c.token}` }),
+      waUrl: finishFormWhatsApp({ whatsapp: c.whatsapp, name: c.name, locale: c.locale, screenLabel: screenLabelFor(c, transmissionFor(c, events)), resumeUrl: `${appUrl()}/reprendre/${c.token}` }),
     };
     for (const r of await coachRecipients(c)) {
       const g = byRecipient.get(r.email) ?? { name: r.name, items: [] };
@@ -132,7 +123,7 @@ export async function sendReminderNow(candidateId: number): Promise<'sent' | 'lo
   // one email a day: an automatic pass (or another manual reminder) already wrote to her or to her mailbox today
   const mailed = await mailedToday(todayIso());
   if (mailed.ids.has(c.id) || mailed.boxes.has(mailboxKey(c.email))) return 'today';
-  const m = candidateReminder({ name: c.name ?? '' }, `${appUrl()}/reprendre/${c.token}`, c.locale, screenProgress(c));
+  const m = candidateReminder({ name: c.name ?? '' }, `${appUrl()}/reprendre/${c.token}`, c.locale, screenProgress(c, transmissionFor(c, await listEvents())));
   const status = await sendMail({ ...m, to: c.email, kind: 'candidate_reminder_manual', candidateId });
   // it counts as a reminder (#47): the automatic run waits the usual interval after it instead of mailing her again a minute later
   if (status === 'sent' || status === 'logged') {

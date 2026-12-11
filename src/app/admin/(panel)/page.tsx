@@ -140,7 +140,7 @@ export default async function Dashboard() {
             {stalled.length === 0 ? <p className="a-muted" style={{ margin: 0 }}>Aucune candidate en cours.</p> : (
               <ul className="a-list">
                 {stalled.slice(0, 4).map((r) => {
-                  const p = screenProgress(r);
+                  const p = screenProgress(r, r.asks_transmission);
                   const wa = waMe(r.whatsapp);
                   return (
                     <li key={r.id}>
