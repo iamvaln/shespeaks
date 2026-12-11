@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { DEFAULT_REFS, OTHER_EVENT, SCREENS, flowFor, isEmail, resumeScreen, totalSteps, validateScreen } from '../src/lib/questions.ts';
+import { DEFAULT_REFS, OTHER_EVENT, SCREENS, asksTransmission, flowFor, isEmail, resumeScreen, totalSteps, validateScreen } from '../src/lib/questions.ts';
 import { generateTracks } from '../src/lib/topics.ts';
 import { assembleAbstract } from '../src/lib/abstract.ts';
 import { autoChecks } from '../src/lib/review.ts';
@@ -139,4 +139,32 @@ test('isEmail: the shape of an address, with the length checked before the patte
   assert.equal(isEmail('a@' + '.'.repeat(100_000) + '@'), false);
   assert.equal(isEmail('a'.repeat(250) + '@b.com'), false, '254 characters at most');
   assert.ok(Date.now() - started < 500, 'answered without backtracking');
+});
+
+test('the transmission screen sits after diag2 only when the event asks for it', () => {
+  assert.deepEqual(flowFor('A', true), ['profile', 'diag1', 'diag2', 'transmission', 'a1', 'a2']);
+  assert.deepEqual(flowFor('A'), ['profile', 'diag1', 'diag2', 'a1', 'a2']);
+  assert.equal(totalSteps('D', true), 7);
+  assert.equal(totalSteps(undefined, true), 7);
+  assert.equal(resumeScreen('B', 'transmission', true), 'transmission');
+  assert.equal(resumeScreen('B', 'transmission', false), 'b1', 'switch turned off: the screen after it, never a later one (she would skip b1)');
+  assert.equal(resumeScreen(null, 'transmission', false), 'diag2');
+  assert.equal(resumeScreen('B', 'photo'), 'b2', 'other screens no longer in the flow still fall back to the last one');
+  assert.equal(asksTransmission('iwd', { transmission: ['iwd'] }), true);
+  assert.equal(asksTransmission('devfest', { transmission: ['iwd'] }), false);
+  assert.equal(asksTransmission(undefined, { transmission: ['iwd'] }), false);
+});
+
+test('T1: « Pas encore » does not combine; unknown values are refused; T4 and T5 are required', () => {
+  const t = SCREENS.transmission;
+  const base = { T4: ['atelier'] };
+  assert.equal(validateScreen(t, { ...base, T1: ['pas-encore', 'mentorat'] }, DEFAULT_REFS).T1, 'exclusive');
+  assert.equal(validateScreen(t, { ...base, T1: ['pas-encore'] }, DEFAULT_REFS).T1, undefined);
+  assert.equal(validateScreen(t, { ...base, T1: ['ailleurs'] }, DEFAULT_REFS).T1, 'invalid');
+  assert.equal(validateScreen(t, { T1: ['mentorat'] }, DEFAULT_REFS).T4, 'required');
+  assert.deepEqual(validateScreen(t, { T1: ['mentorat'], T4: ['atelier', 'contenu'], T2: 'Une amie, sur Git', T3: 'Git' }, DEFAULT_REFS), {});
+  assert.equal(validateScreen(t, { ...base, T1: ['mentorat'], T3: 'x'.repeat(161) }, DEFAULT_REFS).T3, 'too_long');
+  assert.equal(validateScreen(SCREENS.diag2, { D4: 'talk', P5: 'fr', D5: '1-2', D6: 'A' }, DEFAULT_REFS).T5, 'required');
+  assert.equal(validateScreen(SCREENS.diag2, { D4: 'talk', P5: 'fr', D5: '1-2', D6: 'A', T5: 'peut-etre' }, DEFAULT_REFS).T5, undefined);
+  assert.equal(validateScreen(SCREENS.diag2, { D4: 'talk', P5: 'fr', D5: '1-2', D6: 'A', T5: 'jamais' }, DEFAULT_REFS).T5, 'invalid');
 });

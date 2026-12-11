@@ -39,7 +39,7 @@ async function photo(c) {
 
 const profile = (n, extra = {}) => ({ P1: n, P2: 'douala', P3: '+237 612 345 678', P4: `${n.toLowerCase().replace(/\W/g, '')}${RUN}@example.com`, P6: 'développeuse mobile', P7: '1-3', ...extra });
 const diag1 = { D1: 'premiere', D2: 2, D3: ['legitime', 'trac'] };
-const diag2 = (b) => ({ D4: 'atelier', P5: 'fr', D5: '1-2', D6: b });
+const diag2 = (b) => ({ D4: 'atelier', P5: 'fr', D5: '1-2', D6: b, T5: 'non' });
 
 async function run(branch, name, branchScreens, finalExtra) {
   const c = new Client();

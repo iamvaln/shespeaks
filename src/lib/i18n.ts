@@ -203,6 +203,7 @@ const fr = {
       invalid_whatsapp: 'Ce numéro ne semble pas être un mobile valide : vérifie-le, en commençant par « + » et l’indicatif, ex. +237 6XX XX XX XX.',
       too_long: 'Raccourcis un peu ton texte.',
       too_many: 'Garde seulement le nombre de choix indiqué.',
+      exclusive: 'Ce choix ne se combine pas avec les autres.',
       consent_required: 'Coche la case pour accepter l’usage de ta photo.',
     } as Record<string, string>,
     review: {
@@ -549,6 +550,7 @@ const en: Dict = {
       invalid_whatsapp: 'This doesn’t look like a valid mobile number: check it, starting with “+” and the country code, e.g. +237 6XX XX XX XX.',
       too_long: 'Please shorten your text a little.',
       too_many: 'Keep only the number of choices shown.',
+      exclusive: 'This choice can’t be combined with the others.',
       consent_required: 'Tick the box to accept the use of your photo.',
     },
     review: {
