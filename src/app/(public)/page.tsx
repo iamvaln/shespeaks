@@ -66,7 +66,7 @@ export default async function Home() {
     : c ? { href: '/interet', label: d.hero.resume, short: d.hero.resumeShort }
     : { href: '/interet', label: d.hero.cta, short: d.hero.ctaShort };
   const deadlineNote = !c?.completed_at && gate.open && interestDeadline && interestDeadline >= todayIso() ? (interestDeadline === todayIso() ? closedText.lastDay : closedText.openUntil(fmtDate(interestDeadline, locale))) : null;
-  const navLinks: [string, string][] = [['#qui', d.nav.who], ['#comment', d.nav.how], ['#formats', d.nav.formats], ['#faq', d.nav.faq], ['/talks', d.nav.talks], ['/articles', d.nav.articles]]; // the footer's: « Articles » is not in the header
+  const navLinks: [string, string][] = [['#qui', d.nav.who], ['#comment', d.nav.how], ['#formats', d.nav.formats], ['#faq', d.nav.faq], ['/talks', d.nav.talks], ['/articles', d.nav.articles], ['/confidentialite', d.nav.privacy]]; // the footer's: « Articles » is not in the header
   // the proof of activity: never an error page because of it (loadFigures already answers null when the database fails)
   const [figures, voices, reading] = await Promise.all([
     loadFigures(), orFallback(() => homeTestimonials(locale), [], 'home:testimonials'), orFallback(() => latestArticle(locale), null, 'home:article'),

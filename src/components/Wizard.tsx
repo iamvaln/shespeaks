@@ -135,6 +135,10 @@ export function Wizard({ init, locale }: { init: WizardInit; locale: Locale }) {
             <p className="form-block">{screen.block[locale]}</p>
             <h1 className="form-title" ref={head} tabIndex={-1}>{screen.title[locale]}</h1>
             {screen.intro && <p className="form-intro">{screen.intro[locale]}</p>}
+            {screenId === 'profile' && (
+              // a new tab: what she has typed on this screen is not saved yet
+              <p className="form-intro">{t(locale).privacy.formNote} <a href="/confidentialite" target="_blank" rel="noopener">{t(locale).privacy.formLink}</a></p>
+            )}
           </header>
 
           {banner && <div className="banner" role="alert" ref={bannerBox} tabIndex={-1}>{banner}</div>}

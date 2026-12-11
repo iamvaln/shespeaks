@@ -63,7 +63,7 @@ export default async function ArticlePage(props: Props) {
           </article>
         </div>
       </main>
-      <SiteFooter ellipse={false} />
+      <SiteFooter ellipse={false} locale={pageLang} />
     </div>
   );
 }
