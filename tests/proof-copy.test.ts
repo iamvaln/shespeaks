@@ -66,3 +66,28 @@ test('hero tagline, in French and English', () => {
   assert.equal(DICT.fr.home.hero.eyebrow, 'Accompagner les futures générations de femmes');
   assert.equal(DICT.en.home.hero.eyebrow, 'Supporting future generations of women');
 });
+
+test('privacy copy: contact, retention, backups, law, in both languages', async () => {
+  const { SCREENS } = await import('../src/lib/questions.ts');
+  const fr = DICT.fr.privacy;
+  const en = DICT.en.privacy;
+  for (const p of [fr, en]) {
+    assert.equal(p.sections.length, 9);
+    for (const s of p.sections) assert.ok(s.h.trim() && s.p.length && s.p.every((x) => x.trim()), s.h);
+  }
+  const all = (p: typeof fr) => plain(p.sections.flatMap((s) => [s.h, ...s.p]).join('\n'));
+  for (const t of ['shespeaks@techiesconnect.org', '5 ans après ta dernière édition', 'sous 8 semaines', 'sous 30 jours', 'loi n° 2024/017 du 23 décembre 2024']) assert.ok(all(fr).includes(t), t);
+  for (const t of ['shespeaks@techiesconnect.org', '5 years after your last edition', 'within 8 weeks', 'within 30 days', 'Law No. 2024/017 of 23 December 2024']) assert.ok(all(en).includes(t), t);
+  assert.deepEqual([fr.footer, en.footer, DICT.fr.home.nav.privacy, DICT.en.home.nav.privacy], ['Confidentialité', 'Privacy', 'Confidentialité', 'Privacy']);
+  // where topic ideas come from: named, without the word « AI » (her rule for everything candidates read)
+  assert.ok(all(fr).includes('un prestataire technique aux États-Unis (Anthropic ou OpenAI)'));
+  assert.ok(all(en).includes('a technical provider in the United States (Anthropic or OpenAI)'));
+  // what the page says matches what the code does: both features that send her topic, names not guaranteed out of free text,
+  // the photo collected before the box is ticked, what the team writes about her
+  for (const t of ['idées de sujets ou de l’aide pour améliorer ton sujet', 'ton sujet (titre, résumé, idées clés)', 'Nous n’envoyons pas ton nom, ton numéro ni ton email', 'Elle n’est montrée sur le site que si tu coches la case', 'les notes des coachs', 'les photos prises sur scène']) assert.ok(all(fr).includes(t), t);
+  for (const t of ['topic ideas or for help improving your topic', 'your topic (title, summary, key ideas)', 'We don’t send your name, your number or your email', 'It is shown on the site only if you tick the box', 'the coaches’ notes', 'the photos taken on stage']) assert.ok(all(en).includes(t), t);
+  for (const t of ['Jamais ton nom', 'Never your name', 'seulement si tu choisis d’en envoyer une et coches', 'only if you choose to send one and tick']) assert.ok(!all(fr).includes(t) && !all(en).includes(t), t);
+  const t5 = SCREENS.diag2.questions.find((q) => q.code === 'T5')!;
+  assert.equal(plain(t5.help!.fr), 'Si tu réponds oui ou peut-être, l’équipe SheSpeaks pourra te recontacter pour te proposer d’accompagner une candidate. Tu resteras libre d’accepter ou non.');
+  assert.equal(t5.help!.en, 'If you answer yes or maybe, the SheSpeaks team may contact you to suggest supporting a candidate. You’ll always be free to say no.');
+});

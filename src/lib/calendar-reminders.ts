@@ -4,7 +4,7 @@ import { all, getSetting } from './db.ts';
 import { findEvent, listEvents, type Candidate } from './data.ts';
 import { appUrl, candidateClosingReminder, candidateExchangeReminder, candidateSubmitReminder, sendMail, type Mail } from './mail.ts';
 import { journeyOf } from './proposals.ts';
-import { screenProgress } from './reminders.ts';
+import { screenProgress, transmissionFor } from './progress.ts';
 import { mailboxKey } from './contact.ts';
 import { claimCalendarReminder, lastWrittenAt, mailedToday, releaseCalendarReminder, takenKeys } from './calendar-journal.ts';
 import { pickTier, reminderDue } from './calendar.ts';
@@ -21,7 +21,7 @@ export interface DueReminder {
 }
 export interface CalendarReport { enabled: boolean; dry: boolean; checked: number; due: DueReminder[]; sent: number; failed: number }
 
-interface Planned extends DueReminder { c: Candidate; skip: number[]; what?: 'choix' | 'sujet' | 'photo'; internal: boolean; callCloses: string | null; where: string | null }
+interface Planned extends DueReminder { c: Candidate; skip: number[]; what?: 'choix' | 'sujet' | 'photo'; internal: boolean; callCloses: string | null; where: string | null; transmission: boolean }
 
 /**
  * `dry`: nothing is written or sent, the report lists what the run would do (and what it holds back, with the reason). The preview works
@@ -69,6 +69,7 @@ export async function runCalendarReminders(now = new Date(), opts: { dry?: boole
       id: c.id, name: c.name ?? '', kind, tier: pick.send, target, key: `${kind}:${target}:${pick.send}`, daysLeft: daysUntil(target, today) ?? 0,
       c, skip: pick.skip, what: steps.get(c.id)?.what, internal: target === internal, callCloses: cfp && cfp > target && cfp >= today ? cfp : null,
       where: ev?.submission_label || ev?.submission_url || null,
+      transmission: transmissionFor(c, events),
     });
   }
 
@@ -107,7 +108,7 @@ function mailFor(p: Planned): Mail {
   const url = `${appUrl()}/reprendre/${c.token}`;
   const day = (iso: string) => fmtDate(iso, c.locale);
   const base = p.kind === 'closing'
-    ? candidateClosingReminder({ name: c.name ?? '' }, url, c.locale, { daysLeft: p.daysLeft, deadline: day(p.target), step: screenProgress(c) })
+    ? candidateClosingReminder({ name: c.name ?? '' }, url, c.locale, { daysLeft: p.daysLeft, deadline: day(p.target), step: screenProgress(c, p.transmission) })
     : p.kind === 'exchange'
       ? candidateExchangeReminder(c.name ?? '', url, c.locale, { what: p.what ?? 'sujet', daysLeft: p.daysLeft, deadline: day(p.target) })
       : candidateSubmitReminder(c.name ?? '', url, c.locale, { daysLeft: p.daysLeft, date: day(p.target), kind: p.internal ? 'internal' : 'cfp', callCloses: p.internal && p.callCloses ? day(p.callCloses) : null, where: p.where });

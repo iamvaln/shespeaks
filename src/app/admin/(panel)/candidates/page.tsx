@@ -6,13 +6,14 @@ import { fmtDate } from '@/lib/i18n';
 import { norm, initials } from '@/lib/text';
 import { requireCoach } from '@/lib/auth';
 import { screenProgress } from '@/lib/reminders';
+import { MENTOR_FILTERS, matchesMentor } from '@/lib/mentors';
 import { BRANCH_SHORT, elapsed, one, pageList, statusTone } from '@/lib/admin-format';
 import { WAITING_SR } from '@/lib/journey';
 import { AutoSubmitForm } from '@/components/AutoSubmitForm';
 import { CurrentIntoView } from '@/components/CurrentIntoView';
 import { Icon } from '@/components/admin-icons';
 
-type SP = Record<'q' | 'event' | 'status' | 'coach' | 'start' | 'order' | 'page' | 'msg', string | string[] | undefined>;
+type SP = Record<'q' | 'event' | 'status' | 'coach' | 'start' | 'mentor' | 'order' | 'page' | 'msg', string | string[] | undefined>;
 
 export const metadata = { title: 'Candidates' };
 export const dynamic = 'force-dynamic';
@@ -33,7 +34,7 @@ const TODO = 'a_traiter';
 export default async function Candidates({ searchParams }: { searchParams: Promise<SP> }) {
   const me = await requireCoach();
   const raw = await searchParams;
-  const sp = { q: one(raw.q), event: one(raw.event), status: one(raw.status), coach: one(raw.coach), start: one(raw.start), order: one(raw.order), page: one(raw.page), msg: one(raw.msg) };
+  const sp = { q: one(raw.q), event: one(raw.event), status: one(raw.status), coach: one(raw.coach), start: one(raw.start), mentor: one(raw.mentor), order: one(raw.order), page: one(raw.page), msg: one(raw.msg) };
   const all = await candidateRows();
   const coaches = await listCoaches();
   const now = new Date();
@@ -50,6 +51,7 @@ export default async function Candidates({ searchParams }: { searchParams: Promi
   const status = sp.status === TODO || STATUSES.some((s) => s.id === sp.status) ? sp.status : '';
   const event = events.includes(sp.event) ? sp.event : ''; // an unknown event or coach is ignored, as the drop-down shows it
   const coachFilter = sp.coach === 'none' || coaches.some((c) => String(c.id) === sp.coach) ? sp.coach : ''; 
+  const mentor = MENTOR_FILTERS.some(([v]) => v === sp.mentor) ? sp.mentor : ''; // « Marraines »: her answer to « support a future candidate in turn? »
 
   // every filter but the status: the status tabs count what each one would show
   const base = all.filter(
@@ -57,6 +59,7 @@ export default async function Candidates({ searchParams }: { searchParams: Promi
       (!event || r.event_label === event) &&
       (!coachFilter || (coachFilter === 'none' ? r.coach_id === null : String(r.coach_id ?? '') === coachFilter)) &&
       (!start || r.branch === start) &&
+      matchesMentor(r.mentor, mentor) &&
       (!q || norm(`${r.name} ${r.topic} ${r.whatsapp} ${r.email ?? ''} ${r.role ?? ''}`).includes(q) || (qDigits.length >= 5 && (r.whatsapp ?? '').replace(/\D/g, '').includes(qDigits))),
   );
   const counts = new Map<string, number>();
@@ -66,11 +69,11 @@ export default async function Candidates({ searchParams }: { searchParams: Promi
   const pages = Math.max(1, Math.ceil(rows.length / PER_PAGE));
   const page = Math.min(pages, Math.max(1, Math.floor(Number(sp.page)) || 1));
   const shown = rows.slice((page - 1) * PER_PAGE, page * PER_PAGE);
-  const filtered = !!(sp.q || event || status || coachFilter || start);
+  const filtered = !!(sp.q || event || status || coachFilter || start || mentor);
 
   const href = (over: Record<string, string>) => {
     const p = new URLSearchParams();
-    const merged: Record<string, string> = { q: sp.q, event, status, coach: coachFilter, start, order: order === DEFAULT_ORDER ? '' : order, ...over };
+    const merged: Record<string, string> = { q: sp.q, event, status, coach: coachFilter, start, mentor, order: order === DEFAULT_ORDER ? '' : order, ...over };
     for (const [k, v] of Object.entries(merged)) if (v) p.set(k, v);
     const qs = p.toString();
     return `/admin/candidates${qs ? `?${qs}` : ''}`;
@@ -97,7 +100,7 @@ export default async function Candidates({ searchParams }: { searchParams: Promi
         ))}
       </CurrentIntoView>
 
-      <AutoSubmitForm key={JSON.stringify([sp.q, event, status, coachFilter, start, order])} className="a-filters" method="get" action="/admin/candidates" defaults={{ order: DEFAULT_ORDER }} role="search" aria-label="Rechercher et filtrer">
+      <AutoSubmitForm key={JSON.stringify([sp.q, event, status, coachFilter, start, mentor, order])} className="a-filters" method="get" action="/admin/candidates" defaults={{ order: DEFAULT_ORDER }} role="search" aria-label="Rechercher et filtrer">
         {status && <input type="hidden" name="status" value={status} />}
         <label className="a-field a-field-search">
           <span className="sr-only">Rechercher</span>
@@ -110,6 +113,8 @@ export default async function Candidates({ searchParams }: { searchParams: Promi
           <select name="coach" defaultValue={coachFilter}><option value="">Toutes les coachs</option><option value="none">Non assignées</option>{coaches.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
         <label className="a-field-select"><span className="sr-only">Point de départ</span>
           <select name="start" defaultValue={start}><option value="">Tous les départs</option>{Object.entries(BRANCH_SHORT).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
+        <label className="a-field-select"><span className="sr-only">Marraines</span>
+          <select name="mentor" defaultValue={mentor}>{MENTOR_FILTERS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
         <label className="a-field-select a-only-s"><span className="sr-only">Trier par</span>
           <select name="order" defaultValue={order}>{(ORDER_CHOICES.some(([v]) => v === order) ? ORDER_CHOICES : [...ORDER_CHOICES, [order, 'Tri actuel'] as [string, string]]).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
         <noscript><button className="a-btn">Filtrer</button></noscript>
@@ -135,7 +140,7 @@ export default async function Candidates({ searchParams }: { searchParams: Promi
               <span role="columnheader" className="a-hide-m"><span className="sr-only">Ouvrir</span></span>
             </div>
             {shown.map((r) => {
-              const p = r.status === 'en_cours' ? screenProgress(r) : null;
+              const p = r.status === 'en_cours' ? screenProgress(r, r.asks_transmission) : null;
               return (
                 <div role="row" className={`a-tr is-cand${r.message_to_handle ? ' wait-coach' : r.journey ? ` wait-${r.journey.waiting}` : ''}`} key={r.id}>
                   <div role="cell" className="a-cell-name c-name">

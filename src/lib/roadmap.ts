@@ -17,6 +17,7 @@ export interface DevfestEvent {
   description?: string | null;
   accepted_formats?: string | null; // comma-separated: talk, lightning, atelier (empty = not stated)
   themes?: string | null; // comma-separated ids of the domains referential (empty = not stated)
+  ask_transmission?: number; // 1: the form adds the « Transmission » screen for this event's candidates
 }
 
 export interface RoadmapAction {

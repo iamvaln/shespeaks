@@ -3,7 +3,7 @@ import { headers } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { revalidatePath } from 'next/cache';
 import { clearSession, consumeLoginToken, inviteCoach, requestLogin, requireCoach, setSession } from '@/lib/auth';
-import { all, get, insert, run, setSetting, STATUSES, type SettingKey } from '@/lib/db';
+import { all, get, insert, run, setSetting, STATUSES, tx, type SettingKey } from '@/lib/db';
 import { getCandidate, getRefs, getTracks, markUpdated, setStatus, type Candidate, type Coach } from '@/lib/data';
 import { healStuck, regenerateTracks } from '@/lib/diagnostic';
 import { suggestTracksFor } from '@/lib/ai-tracks';
@@ -14,6 +14,7 @@ import { selectPhoto } from '@/lib/photos';
 import { sendReminderNow } from '@/lib/reminders';
 import { checkVerifyRate, requestIp } from '@/lib/ratelimit';
 import { isEmail } from '@/lib/questions';
+import { forgetEmailsOf } from '@/lib/mail';
 import { statusRefusal } from '@/lib/status';
 import { exchangeLock, LOCK_MESSAGE, markHandled, mayChooseTrack, tracksWriteRefusal, reopenExchanges, requestPhoto, sendChoice, sendSubject, validatePhoto } from '@/lib/proposals';
 import { pitchToSave } from '@/lib/journey';
@@ -277,7 +278,10 @@ export async function deleteCandidateAction(f: FormData) {
   if (str(f, 'confirm') !== 'SUPPRIMER') return back(cpath(id), 'Tape SUPPRIMER pour confirmer', true);
   if (await exchangeLock(id)) return back(cpath(id), 'Suppression impossible pendant les échanges : une proposition attend sa réponse, son sujet est approuvé ou sa candidature soumise.', true);
   const files = await filesOfCandidate(id); // candidacy and stage photos: the rows go with her by cascade, the files must be removed here
-  await run('DELETE FROM candidates WHERE id=?', id);
+  await tx(async () => {
+    await forgetEmailsOf(id); // the email log names her too (her emails, the coaches' notices, the digests): it goes with her
+    await run('DELETE FROM candidates WHERE id=?', id);
+  });
   for (const name of files) await removeObject(name);
   return back('/admin/candidates', 'Candidate supprimée');
 }
@@ -295,20 +299,21 @@ export async function saveEventAction(f: FormData) {
   if (badDate(nz('cfp_close_date')) || badDate(nz('event_date'))) return back('/admin/events', 'Date non valide : choisis-la dans le calendrier (ou écris-la sous la forme 2026-11-15)', true);
   if (posterRaw && !safePoster(posterRaw)) return back('/admin/events', 'L’affiche doit être un chemin du site (/events/mon-affiche.jpg) ou une adresse https://', true);
   const ctx = await eventContext(f);
+  const ask = f.get('ask_transmission') === '1' ? 1 : 0; // the « Transmission » screen of the form, for this event's candidates
   if (id) {
     await run(
-      'UPDATE devfest_events SET title=?, name=?, poster_url=?, cfp_close_date=?, cfp_close_note=?, event_date=?, venue=?, submission_url=?, submission_label=?, theme=?, description=?, accepted_formats=?, themes=? WHERE id=?',
+      'UPDATE devfest_events SET title=?, name=?, poster_url=?, cfp_close_date=?, cfp_close_note=?, event_date=?, venue=?, submission_url=?, submission_label=?, theme=?, description=?, accepted_formats=?, themes=?, ask_transmission=? WHERE id=?',
       title || place, place, posterRaw || null, nz('cfp_close_date'), nz('cfp_close_note'), nz('event_date'), nz('venue'), nz('submission_url'), nz('submission_label'),
-      ctx.theme, ctx.description, ctx.accepted_formats, ctx.themes, id,
+      ctx.theme, ctx.description, ctx.accepted_formats, ctx.themes, ask, id,
     );
     return back('/admin/events', 'Événement mis à jour');
   }
   if (!title) return back('/admin/events', 'Le nom de l’événement est requis', true);
   const slug = (title).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
   if (!slug || (await get('SELECT 1 FROM devfest_events WHERE city=?', slug))) return back('/admin/events', 'Un événement portant ce nom existe déjà', true);
-  await run('INSERT INTO devfest_events (city,name,title,poster_url,cfp_close_date,cfp_close_note,event_date,venue,submission_url,submission_label,theme,description,accepted_formats,themes) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+  await run('INSERT INTO devfest_events (city,name,title,poster_url,cfp_close_date,cfp_close_note,event_date,venue,submission_url,submission_label,theme,description,accepted_formats,themes,ask_transmission) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
     slug, place || title, title, posterRaw || null, nz('cfp_close_date'), nz('cfp_close_note'), nz('event_date'), nz('venue'), nz('submission_url'), nz('submission_label'),
-    ctx.theme, ctx.description, ctx.accepted_formats, ctx.themes);
+    ctx.theme, ctx.description, ctx.accepted_formats, ctx.themes, ask);
   return back('/admin/events', 'Événement ajouté');
 }
 

@@ -137,6 +137,12 @@ export function facts(i: AiInput): string[] {
     if (styles) lines.push([questionLabel('B4', 'fr'), styles]);
     add('B5', a['B5']);
   }
+  // what she already shares, and in what setting (the « Transmission » screen of events that ask for it): known options only, never raw
+  const options = (code: string) => (Array.isArray(a[code]) ? (a[code] as string[]) : []).map((v) => optionLabel(code, v, 'fr')).filter((l, k) => l !== (a[code] as string[])[k]).join(', ');
+  if (options('T1')) lines.push([questionLabel('T1', 'fr'), options('T1')]);
+  add('T2', a['T2']);
+  add('T3', a['T3']);
+  if (options('T4')) lines.push([questionLabel('T4', 'fr'), options('T4')]);
   return lines.filter(([, v]) => v).map(([q, v]) => `- ${defang(q)} : ${defang(v)}`);
 }
 
