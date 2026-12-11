@@ -11,7 +11,7 @@ import { addDays, todayIso } from '../../src/lib/dates.ts';
 const adminUrl = resolveDatabaseUrl(process.env);
 const skip = adminUrl ? false : 'DATABASE_URL not set';
 const admin = adminUrl ? postgres(adminUrl, { max: 1, onnotice: () => {} }) : null;
-let dbName = ''; let data; let diag; let db; let raw;
+let dbName = ''; let data; let diag; let db; let raw; let adminData;
 const urlFor = (d) => { const u = new URL(adminUrl.replace(/^postgres(ql)?:/, 'http:')); u.pathname = `/${d}`; u.search = ''; return u.toString().replace(/^http:/, 'postgres:'); };
 const day = (n) => addDays(todayIso(), n);
 let ip = 60;
@@ -44,6 +44,7 @@ before(async () => {
   db = await import('../../src/lib/db.ts');
   data = await import('../../src/lib/data.ts');
   diag = await import('../../src/lib/diagnostic.ts');
+  adminData = await import('../../src/lib/admin-data.ts');
   raw = postgres(url, { max: 2, onnotice: () => {} });
   await raw`delete from devfest_events`;
   await raw`insert into devfest_events (city, name, event_date, ask_transmission) values ('iwd', 'IWD', ${day(60)}, 1), ('devfest', 'DevFest', ${day(60)}, 0)`;
@@ -106,4 +107,17 @@ test('a pointer left on the transmission screen after the switch is turned off r
     assert.equal(r.ok, true, JSON.stringify(r));
     assert.equal(r.next, 'a2');
   } finally { await raw`update devfest_events set ask_transmission = 1 where city = 'iwd'`; }
+});
+
+test('the admin list knows her « marraine » answer and whether her event asks the transmission questions', { skip }, async () => {
+  const yes = await upToDiag2('iwd');
+  const old = await upToDiag2('devfest');
+  await raw`delete from answers where candidate_id = ${old.id} and code = 'T5'`; // a dossier from before the question
+  const rows = await adminData.candidateRows();
+  const y = rows.find((r) => r.id === yes.id);
+  const o = rows.find((r) => r.id === old.id);
+  assert.equal(y.mentor, 'oui');
+  assert.equal(y.asks_transmission, true);
+  assert.equal(o.mentor, null);
+  assert.equal(o.asks_transmission, false);
 });

@@ -3,7 +3,7 @@
 import { all, get, getSetting } from './db.ts';
 import { claimReminder, eventLabel, getCandidate, listEvents, type Candidate } from './data.ts';
 import { appUrl, candidateProposalReminder, candidateReminder, coachStalledDigest, sendMail, type StalledItem } from './mail.ts';
-import { SCREENS, flowFor, resumeScreen } from './questions.ts';
+import { screenProgress, transmissionFor } from './progress.ts';
 import { coachRecipients } from './diagnostic.ts';
 import { mailboxKey } from './contact.ts';
 import { countsAsSubmitted } from './proposals.ts';
@@ -23,12 +23,7 @@ export interface ReminderReport {
   due: { id: number; name: string; tier: number }[];
 }
 
-export function screenProgress(c: Pick<Candidate, 'branch' | 'current_screen'>) {
-  const flow = flowFor(c.branch);
-  const current = resumeScreen(c.branch, c.current_screen);
-  const idx = Math.max(0, flow.indexOf(current));
-  return { done: idx + 1, total: (c.branch ? flow.length : 5) + 1, label: SCREENS[current]?.title.fr ?? current };
-}
+export { screenProgress } from './progress.ts';
 
 export async function runReminders(now = new Date()): Promise<ReminderReport> {
   const report: ReminderReport = { checked: 0, candidateEmails: 0, coachAlerts: 0, proposalReminders: 0, due: [] };
@@ -60,7 +55,7 @@ export async function runReminders(now = new Date()): Promise<ReminderReport> {
     if (!(await claimReminder(c.id, c.reminders_sent))) continue;
     report.due.push({ id: c.id, name: c.name ?? '', tier });
 
-    const prog = screenProgress(c);
+    const prog = screenProgress(c, transmissionFor(c, events));
     // One reminder email per mailbox and run: candidates parked on one address (a lost cookie and a second start, or an address
     // someone else typed) must not multiply what that inbox receives. The coaches' digest below still lists every candidate.
     const box = c.email ? mailboxKey(c.email) : '';
@@ -121,6 +116,6 @@ export async function sendReminderNow(candidateId: number): Promise<'sent' | 'lo
   const c = await getCandidate(candidateId);
   if (!c || !c.email || c.completed_at) return 'unavailable';
   if (!(await admission(c)).open) return 'closed'; // her link would only lead to the « applications are closed » page: admit her first
-  const m = candidateReminder({ name: c.name ?? '' }, `${appUrl()}/reprendre/${c.token}`, c.locale, screenProgress(c));
+  const m = candidateReminder({ name: c.name ?? '' }, `${appUrl()}/reprendre/${c.token}`, c.locale, screenProgress(c, transmissionFor(c, await listEvents())));
   return sendMail({ ...m, to: c.email, kind: 'candidate_reminder_manual', candidateId });
 }

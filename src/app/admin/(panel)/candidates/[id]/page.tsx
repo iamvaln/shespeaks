@@ -7,7 +7,7 @@ import {
   eventLabelFor, eventFor, getAnswers, getCandidate, getCoach, getPhotos, getRefs, getSubject, getTracks, listCoaches,
 } from '@/lib/data';
 import {
-  APPLICATION_STATES, AUDIENCES, FORMATS, SCREENS, SELF_CHECKS, flowFor, labelOf, resolveOptions, resumeScreen, visibleQuestions, type Answer, type Question,
+  APPLICATION_STATES, AUDIENCES, FORMATS, SCREENS, SELF_CHECKS, TRANSMISSION_CODES, asksTransmission, flowFor, labelOf, resolveOptions, resumeScreen, visibleQuestions, type Answer, type Question,
 } from '@/lib/questions';
 import { buildRoadmap } from '@/lib/roadmap';
 import { RoadmapView } from '@/components/RoadmapView';
@@ -163,8 +163,10 @@ export default async function Fiche({ params, searchParams }: { params: Promise<
     return String(v);
   };
   const question = (sid: 'profile' | 'diag2', code: string) => SCREENS[sid].questions.find((q) => q.code === code)!;
-  const screens = flowFor(c.branch).filter((s) => SCREENS[s].kind === 'form' || SCREENS[s].kind === 'draft');
-  const progress = c.completed_at ? null : screenProgress(c);
+  const asks = asksTransmission(c.city, refs);
+  // the « Transmission » answers stay on the fiche when a coach turns the switch off after she gave them
+  const screens = flowFor(c.branch, asks || TRANSMISSION_CODES.some((k) => a[k] !== undefined)).filter((s) => SCREENS[s].kind === 'form' || SCREENS[s].kind === 'draft');
+  const progress = c.completed_at ? null : screenProgress(c, asks);
   const stage = STAGES.indexOf(c.status);
   const stageLabel = (s: string) => statusLabel(s);
 
@@ -573,7 +575,7 @@ export default async function Fiche({ params, searchParams }: { params: Promise<
                 return (
                   <div key={sid} className="a-qa-group">
                     <h2 className="a-eyebrow" style={{ color: 'var(--amber-text)' }}>{s.title.fr}</h2>
-                    <dl className="a-qa">{visibleQuestions(s, a).map((q) => (<div key={q.code}><dt>{q.label.fr}</dt><dd>{fmtVal(q, a[q.code])}</dd></div>))}</dl>
+                    <dl className="a-qa">{visibleQuestions(s, a).filter((q) => q.code !== 'T5' || a.T5 !== undefined).map((q) => (<div key={q.code}><dt>{q.label.fr}</dt><dd>{fmtVal(q, a[q.code])}</dd></div>))}</dl>
                   </div>
                 );
               })}
@@ -676,7 +678,7 @@ export default async function Fiche({ params, searchParams }: { params: Promise<
               <dt>Langue du talk</dt><dd>{fmtVal(question('diag2', 'P5'), a['P5'])}</dd>
               <dt>Interface</dt><dd>{c.locale === 'en' ? 'En anglais' : 'En français'}</dd>
               <dt>Inscrite le</dt><dd>{fmtDate(c.created_at, 'fr', DATE_TIME)}</dd>
-              <dt>Formulaire</dt><dd>{c.completed_at ? `Terminé le ${fmtDate(c.completed_at, 'fr', DATE_TIME)}` : `Pas terminé : écran « ${SCREENS[resumeScreen(c.branch, c.current_screen)]?.title.fr ?? c.current_screen} »`}</dd>
+              <dt>Formulaire</dt><dd>{c.completed_at ? `Terminé le ${fmtDate(c.completed_at, 'fr', DATE_TIME)}` : `Pas terminé : écran « ${SCREENS[resumeScreen(c.branch, c.current_screen, asks)]?.title.fr ?? c.current_screen} »`}</dd>
             </dl>
           </Fold>
 
