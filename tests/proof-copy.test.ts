@@ -79,6 +79,9 @@ test('privacy copy: contact, retention, backups, law, in both languages', async 
   for (const t of ['shespeaks@techiesconnect.org', '5 ans après ta dernière édition', 'sous 8 semaines', 'sous 30 jours', 'loi n° 2024/017 du 23 décembre 2024']) assert.ok(all(fr).includes(t), t);
   for (const t of ['shespeaks@techiesconnect.org', '5 years after your last edition', 'within 8 weeks', 'within 30 days', 'Law No. 2024/017 of 23 December 2024']) assert.ok(all(en).includes(t), t);
   assert.deepEqual([fr.footer, en.footer, DICT.fr.home.nav.privacy, DICT.en.home.nav.privacy], ['Confidentialité', 'Privacy', 'Confidentialité', 'Privacy']);
+  // where topic ideas come from: named, without the word « AI » (her rule for everything candidates read)
+  assert.ok(all(fr).includes('un prestataire technique aux États-Unis (Anthropic ou OpenAI)'));
+  assert.ok(all(en).includes('a technical provider in the United States (Anthropic or OpenAI)'));
   const t5 = SCREENS.diag2.questions.find((q) => q.code === 'T5')!;
   assert.equal(plain(t5.help!.fr), 'Si tu réponds oui ou peut-être, l’équipe SheSpeaks pourra te recontacter pour te proposer d’accompagner une candidate. Tu resteras libre d’accepter ou non.');
   assert.equal(t5.help!.en, 'If you answer yes or maybe, the SheSpeaks team may contact you to suggest supporting a candidate. You’ll always be free to say no.');

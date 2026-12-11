@@ -367,7 +367,7 @@ const fr = {
         'L’équipe SheSpeaks (les coachs) voit ton dossier.',
         'Le site et ses données sont hébergés sur un serveur en Allemagne ; les sauvegardes sont gardées chez Cloudflare (R2).',
         'Les emails partent par le service Resend, aux États-Unis.',
-        'Quand une coach demande des idées de sujets, une partie de tes réponses (ce que tu fais, tes centres d’intérêt, ce que tu transmets) est envoyée à un fournisseur d’intelligence artificielle, Anthropic ou OpenAI, aux États-Unis. Jamais ton nom, ton numéro ni ton email ; les coordonnées que tu aurais écrites dans une réponse sont masquées.',
+        'Quand une coach demande des idées de sujets, une partie de tes réponses (ce que tu fais, tes centres d’intérêt, ce que tu transmets) est envoyée à un prestataire technique aux États-Unis (Anthropic ou OpenAI). Jamais ton nom, ton numéro ni ton email ; les coordonnées que tu aurais écrites dans une réponse sont masquées.',
       ] },
       { h: 'Combien de temps nous les gardons', p: [
         'Ton dossier est gardé 5 ans après ta dernière édition SheSpeaks. Ensuite, ton nom, ton numéro, ton email et tes photos sont effacés ; le reste est gardé sans ton identité, pour l’histoire du programme et ses chiffres.',
@@ -755,7 +755,7 @@ const en: Dict = {
         'The SheSpeaks team (the coaches) sees your file.',
         'The site and its data are hosted on a server in Germany; backups are kept with Cloudflare (R2).',
         'Emails are sent through the Resend service, in the United States.',
-        'When a coach asks for topic ideas, part of your answers (what you do, your interests, what you share with others) is sent to an artificial intelligence provider, Anthropic or OpenAI, in the United States. Never your name, your number or your email; contact details you may have typed in an answer are masked.',
+        'When a coach asks for topic ideas, part of your answers (what you do, your interests, what you share with others) is sent to a technical provider in the United States (Anthropic or OpenAI). Never your name, your number or your email; contact details you may have typed in an answer are masked.',
       ] },
       { h: 'How long we keep it', p: [
         'Your file is kept for 5 years after your last edition of SheSpeaks. After that, your name, number, email and photos are erased; the rest is kept without your identity, for the programme’s history and figures.',
