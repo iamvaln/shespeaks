@@ -12,3 +12,9 @@ export function screenProgress(c: { branch: Branch | null; current_screen: strin
   const idx = Math.max(0, flow.indexOf(current));
   return { done: idx + 1, total: (c.branch ? flow.length : 5 + (transmission ? 1 : 0)) + 1, label: SCREENS[current]?.title.fr ?? current };
 }
+
+/** The title of the screen she resumes on (the WhatsApp nudge says where she stopped), in her language: « Transmission » only when her event asks it. */
+export function screenLabelFor(c: { branch: Branch | null; current_screen: string; locale: 'fr' | 'en' }, transmission = false): string {
+  const current = resumeScreen(c.branch, c.current_screen, transmission);
+  return SCREENS[current]?.title[c.locale] ?? current;
+}
