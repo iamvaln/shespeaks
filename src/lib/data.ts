@@ -101,8 +101,10 @@ export async function getRefs(): Promise<Refs> {
   const custom = parseRef(await getSetting('angles'), DEFAULT_ANGLES);
   const angles = DEFAULT_ANGLES.map((d) => custom.find((c) => c.value === d.value) ?? d);
   // Events come from the admin calendar (value = event slug). Past events stay selectable until a coach removes them.
-  const events: Option[] = (await listEvents()).map((e) => ({ value: e.city, label: { fr: eventName(e), en: eventName(e) } }));
-  return { domains, angles, events: [...events, OTHER_EVENT] };
+  const rows = await listEvents();
+  const events: Option[] = rows.map((e) => ({ value: e.city, label: { fr: eventName(e), en: eventName(e) } }));
+  const transmission = rows.filter((e) => e.ask_transmission === 1).map((e) => e.city);
+  return { domains, angles, events: [...events, OTHER_EVENT], transmission };
 }
 
 /**

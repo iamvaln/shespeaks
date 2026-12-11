@@ -257,3 +257,14 @@ test('migration 0019: articles and their photos, one cover per article', { skip 
     assert.equal((await s`select count(*)::int as n from article_photos`)[0].n, 0, 'photos go with the article');
   } finally { await s.end(); }
 });
+
+test('migration 0020: events get ask_transmission, off unless a coach turns it on', { skip }, async () => {
+  const { url } = await freshDb();
+  assert.equal(cli(url, ['migrate']).status, 0);
+  const s = postgres(url, { max: 1, onnotice: () => {} });
+  try {
+    await s`insert into devfest_events (city, name) values ('iwd-yaounde-2027', 'Yaoundé')`;
+    assert.deepEqual((await s`select ask_transmission from devfest_events`).map((r) => r.ask_transmission), [0]);
+    await assert.rejects(s`update devfest_events set ask_transmission = null`, (e) => e.code === '23502', 'never null');
+  } finally { await s.end(); }
+});

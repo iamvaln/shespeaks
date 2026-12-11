@@ -47,6 +47,8 @@ export interface Refs {
   angles: Option[];
   /** events candidates can take part in (from the admin calendar); « another event » only names the choice of dossiers that already exist */
   events: Option[];
+  /** keys of the events whose candidates get the « Transmission » screen (devfest_events.ask_transmission) */
+  transmission: string[];
 }
 
 import { typoFr } from './text.ts';
@@ -82,7 +84,7 @@ export const DEFAULT_ANGLES: Option[] = [
 ];
 
 export const OTHER_EVENT: Option = opt('autre', 'Autre événement', 'Another event');
-export const DEFAULT_REFS: Refs = { domains: DEFAULT_DOMAINS, angles: DEFAULT_ANGLES, events: [OTHER_EVENT] };
+export const DEFAULT_REFS: Refs = { domains: DEFAULT_DOMAINS, angles: DEFAULT_ANGLES, events: [OTHER_EVENT], transmission: [] };
 
 export const AUDIENCES: Option[] = [
   opt('debutant', 'Débutant·es', 'Beginners'),
