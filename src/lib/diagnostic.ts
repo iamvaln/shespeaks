@@ -1,6 +1,6 @@
 // Diagnostic journey service: save a screen, advance, complete (recap, tracks, subject, emails).
 import { get, getSetting, run, tx } from './db.ts';
-import { SCREENS, SELF_CHECKS, flowFor, profileColumns, resumeScreen, validateScreen, visibleQuestions, type Answers, type Branch, type FieldErrors, type Locale } from './questions.ts';
+import { SCREENS, SELF_CHECKS, TRANSMISSION_CODES, asksTransmission, flowFor, profileColumns, resumeScreen, validateScreen, visibleQuestions, type Answers, type Branch, type FieldErrors, type Locale } from './questions.ts';
 import {
   eventLabelFor, createCandidate, deleteAnswers, getAnswers, getCandidate, getCoach, getFormRefs, getRefs, getSubject, getTracks, setAnswers,
   setStatus, touchCandidate, type Candidate,
@@ -39,10 +39,12 @@ export async function wizardState(c: Candidate): Promise<WizardState> {
     const stored = typeof answers['C-abstract'] === 'string' ? (answers['C-abstract'] as string) : null;
     draft = sub?.abstract_edited && stored ? stored : assembleAbstract(answers, c.locale);
   }
+  const refs = await getFormRefs(todayIso(), c);
+  const current = resumeScreen(c.branch, c.current_screen, asksTransmission(c.city, refs));
   return {
-    candidate: { name: c.name ?? '', branch: c.branch, current: resumeScreen(c.branch, c.current_screen), completed: !!c.completed_at, locale: c.locale },
+    candidate: { name: c.name ?? '', branch: c.branch, current, completed: !!c.completed_at, locale: c.locale },
     answers,
-    refs: await getFormRefs(todayIso(), c),
+    refs,
     draft,
   };
 }
@@ -68,7 +70,9 @@ export async function submitScreen(token: string | null, screenId: string, value
 
   // The pivot decides which screens are legal; others are only reachable once it is set.
   const branch: Branch | null = (screenId === 'diag2' ? (values['D6'] as Branch | undefined) : undefined) ?? c?.branch ?? null;
-  if (screenId !== 'profile' && screenId !== 'diag1' && screenId !== 'diag2' && !flowFor(branch).includes(screenId)) {
+  // the « Transmission » screen belongs to her flow only when the event she chose (on this very screen, or before) asks for it
+  const transmission = asksTransmission(merged['P2'] ?? c?.city, refs);
+  if (screenId !== 'profile' && screenId !== 'diag1' && screenId !== 'diag2' && !flowFor(branch, transmission).includes(screenId)) {
     return { ok: false, errors: {}, fatal: 'wrong_branch' };
   }
 
@@ -154,6 +158,8 @@ export async function submitScreen(token: string | null, screenId: string, value
 
     if (screenId === 'profile') {
       const p = profileColumns({ ...existing, ...toSave });
+      // she moved to an event that does not ask the transmission questions: her answers to them go (a coach turning the switch off keeps them)
+      if (cur.city && p.city !== cur.city && !transmission) await deleteAnswers(id, [...TRANSMISSION_CODES]);
       await run(
         `UPDATE candidates SET name=?, city=?, city_other=?, whatsapp=?, email=?, role=?, seniority=? WHERE id=?`,
         p.name, p.city, p.city_other, p.whatsapp, p.email, p.role, p.seniority, id,
@@ -166,7 +172,7 @@ export async function submitScreen(token: string | null, screenId: string, value
     }
 
     // Advance
-    const flow = flowFor(newBranch);
+    const flow = flowFor(newBranch, transmission);
     const idx = flow.indexOf(screenId);
     const nextId = idx + 1 < flow.length ? flow[idx + 1] : 'done';
     const furthest = flow.indexOf(cur.current_screen);

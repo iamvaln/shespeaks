@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
-  SCREENS, SELF_CHECKS, flowFor, totalSteps, visibleQuestions, resolveOptions,
+  SCREENS, SELF_CHECKS, asksTransmission, flowFor, totalSteps, visibleQuestions, resolveOptions,
   type Answers, type Answer, type Branch, type Locale, type Question, type Refs,
 } from '@/lib/questions';
 import { assembleAbstract } from '@/lib/abstract';
@@ -39,10 +39,11 @@ export function Wizard({ init, locale }: { init: WizardInit; locale: Locale }) {
   const first = useRef(true);
 
   const branch = (answers['D6'] as Branch | undefined) ?? null;
-  const flow = flowFor(branch);
+  const transmission = asksTransmission(answers['P2'], init.refs); // the same rule as the server: the event she chose asks for it
+  const flow = flowFor(branch, transmission);
   const screen = SCREENS[screenId];
   const idx = Math.max(0, flow.indexOf(screenId));
-  const total = totalSteps(branch);
+  const total = totalSteps(branch, transmission);
   const questions = useMemo(() => visibleQuestions(screen, answers), [screen, answers]);
 
   // after React has committed the banner (a timer can run before it exists): scroll to it and give it focus
