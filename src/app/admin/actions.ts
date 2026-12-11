@@ -3,7 +3,7 @@ import { headers } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { revalidatePath } from 'next/cache';
 import { clearSession, consumeLoginToken, inviteCoach, requestLogin, requireCoach, setSession } from '@/lib/auth';
-import { all, get, insert, run, setSetting, STATUSES, type SettingKey } from '@/lib/db';
+import { all, get, insert, run, setSetting, STATUSES, tx, type SettingKey } from '@/lib/db';
 import { getCandidate, getRefs, getTracks, markUpdated, setStatus, type Candidate, type Coach } from '@/lib/data';
 import { healStuck, regenerateTracks } from '@/lib/diagnostic';
 import { suggestTracksFor } from '@/lib/ai-tracks';
@@ -14,6 +14,7 @@ import { selectPhoto } from '@/lib/photos';
 import { sendReminderNow } from '@/lib/reminders';
 import { checkVerifyRate, requestIp } from '@/lib/ratelimit';
 import { isEmail } from '@/lib/questions';
+import { forgetEmailsOf } from '@/lib/mail';
 import { statusRefusal } from '@/lib/status';
 import { exchangeLock, LOCK_MESSAGE, markHandled, mayChooseTrack, tracksWriteRefusal, reopenExchanges, requestPhoto, sendChoice, sendSubject, validatePhoto } from '@/lib/proposals';
 import { pitchToSave } from '@/lib/journey';
@@ -277,7 +278,10 @@ export async function deleteCandidateAction(f: FormData) {
   if (str(f, 'confirm') !== 'SUPPRIMER') return back(cpath(id), 'Tape SUPPRIMER pour confirmer', true);
   if (await exchangeLock(id)) return back(cpath(id), 'Suppression impossible pendant les échanges : une proposition attend sa réponse, son sujet est approuvé ou sa candidature soumise.', true);
   const files = await filesOfCandidate(id); // candidacy and stage photos: the rows go with her by cascade, the files must be removed here
-  await run('DELETE FROM candidates WHERE id=?', id);
+  await tx(async () => {
+    await forgetEmailsOf(id); // the email log names her too (her emails, the coaches' notices, the digests): it goes with her
+    await run('DELETE FROM candidates WHERE id=?', id);
+  });
   for (const name of files) await removeObject(name);
   return back('/admin/candidates', 'Candidate supprimée');
 }
