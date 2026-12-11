@@ -353,8 +353,9 @@ const fr = {
       { h: 'Qui sommes-nous', p: ['SheSpeaks est un programme gratuit de Techies Connect qui accompagne des femmes de la tech jusqu’à la scène. Nous sommes responsables des informations recueillies sur ce site.', 'Pour toute question sur tes données : shespeaks@techiesconnect.org.'] },
       { h: 'Ce que nous recueillons', p: [
         'Quand tu remplis le formulaire : ton nom, ton numéro WhatsApp, ton email, ce que tu fais dans la tech et depuis combien de temps, et tes réponses sur ta prise de parole, ton sujet et ce que tu transmets déjà.',
-        'Ta photo, seulement si tu choisis d’en envoyer une et coches la case qui l’autorise.',
+        'Ta photo, si tu choisis d’en envoyer une. Elle n’est montrée sur le site que si tu coches la case qui l’autorise.',
         'Nos échanges avec toi : les propositions de sujets, tes réponses et tes messages.',
+        'Ce que l’équipe écrit sur ton parcours : les notes des coachs, l’avancée de ton dossier et, si ton talk est publié, son résumé, ton témoignage et les photos prises sur scène.',
       ] },
       { h: 'Pourquoi', p: [
         'Pour te contacter et t’accompagner : préparer ton sujet et ta présentation, t’envoyer des rappels, préparer ta candidature à l’événement que tu as choisi.',
@@ -367,7 +368,7 @@ const fr = {
         'L’équipe SheSpeaks (les coachs) voit ton dossier.',
         'Le site et ses données sont hébergés sur un serveur en Allemagne ; les sauvegardes sont gardées chez Cloudflare (R2).',
         'Les emails partent par le service Resend, aux États-Unis.',
-        'Quand une coach demande des idées de sujets, une partie de tes réponses (ce que tu fais, tes centres d’intérêt, ce que tu transmets) est envoyée à un prestataire technique aux États-Unis (Anthropic ou OpenAI). Jamais ton nom, ton numéro ni ton email ; les coordonnées que tu aurais écrites dans une réponse sont masquées.',
+        'Quand une coach demande des idées de sujets ou de l’aide pour améliorer ton sujet, une partie de tes réponses et ton sujet (titre, résumé, idées clés), avec les notes de la coach, sont envoyés à un prestataire technique aux États-Unis (Anthropic ou OpenAI). Nous n’envoyons pas ton nom, ton numéro ni ton email ; les adresses email et les numéros écrits dans une réponse sont masqués.',
       ] },
       { h: 'Combien de temps nous les gardons', p: [
         'Ton dossier est gardé 5 ans après ta dernière édition SheSpeaks. Ensuite, ton nom, ton numéro, ton email et tes photos sont effacés ; le reste est gardé sans ton identité, pour l’histoire du programme et ses chiffres.',
@@ -741,8 +742,9 @@ const en: Dict = {
       { h: 'Who we are', p: ['SheSpeaks is a free programme by Techies Connect that supports women in tech all the way to the stage. We are responsible for the information collected on this site.', 'For any question about your data: shespeaks@techiesconnect.org.'] },
       { h: 'What we collect', p: [
         'When you fill in the form: your name, your WhatsApp number, your email, what you do in tech and for how long, and your answers about public speaking, your topic and what you already share with others.',
-        'Your photo, only if you choose to send one and tick the box that allows it.',
+        'Your photo, if you choose to send one. It is shown on the site only if you tick the box that allows it.',
         'Our exchanges with you: topic proposals, your answers and your messages.',
+        'What the team writes about your journey: the coaches’ notes, how your file is progressing and, if your talk is published, its summary, your testimonial and the photos taken on stage.',
       ] },
       { h: 'Why', p: [
         'To contact and support you: preparing your topic and your talk, sending you reminders, preparing your application to the event you chose.',
@@ -755,7 +757,7 @@ const en: Dict = {
         'The SheSpeaks team (the coaches) sees your file.',
         'The site and its data are hosted on a server in Germany; backups are kept with Cloudflare (R2).',
         'Emails are sent through the Resend service, in the United States.',
-        'When a coach asks for topic ideas, part of your answers (what you do, your interests, what you share with others) is sent to a technical provider in the United States (Anthropic or OpenAI). Never your name, your number or your email; contact details you may have typed in an answer are masked.',
+        'When a coach asks for topic ideas or for help improving your topic, part of your answers and your topic (title, summary, key ideas), together with the coach’s notes, are sent to a technical provider in the United States (Anthropic or OpenAI). We don’t send your name, your number or your email; email addresses and phone numbers typed in an answer are masked.',
       ] },
       { h: 'How long we keep it', p: [
         'Your file is kept for 5 years after your last edition of SheSpeaks. After that, your name, number, email and photos are erased; the rest is kept without your identity, for the programme’s history and figures.',
