@@ -271,6 +271,7 @@ const diag2: Screen = {
       type: 'single',
       required: true,
       label: L('Après ton talk, aimerais-tu accompagner à ton tour une future candidate SheSpeaks ?', 'After your talk, would you like to support a future SheSpeaks candidate in turn?'),
+      help: L('Si tu réponds oui ou peut-être, l’équipe SheSpeaks pourra te recontacter pour te proposer d’accompagner une candidate. Tu resteras libre d’accepter ou non.', 'If you answer yes or maybe, the SheSpeaks team may contact you to suggest supporting a candidate. You’ll always be free to say no.'),
       options: [opt('oui', 'Oui', 'Yes'), opt('peut-etre', 'Peut-être', 'Maybe'), opt('non', 'Non', 'No')],
     },
   ],

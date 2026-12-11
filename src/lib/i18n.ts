@@ -43,7 +43,7 @@ const fr = {
   home: {
     metaTitle: 'SheSpeaks · Prends la parole sur les scènes de la tech',
     metaDescription: 'SheSpeaks accompagne les jeunes professionnelles et les étudiantes de la tech pour qu’elles prennent la parole lors des événements tech.',
-    nav: { events: 'Événements', who: 'Qui peut participer', how: 'Comment ça marche', formats: 'Formats', join: 'Comment participer', faq: 'Questions', talks: 'Talks', articles: 'Articles', skip: 'Aller au contenu', sections: 'Sections' },
+    nav: { events: 'Événements', who: 'Qui peut participer', how: 'Comment ça marche', formats: 'Formats', join: 'Comment participer', faq: 'Questions', talks: 'Talks', articles: 'Articles', privacy: 'Confidentialité', skip: 'Aller au contenu', sections: 'Sections' },
     hero: {
       eyebrow: 'Accompagner les futures générations de femmes',
       h1: 'Prends la parole sur les scènes de la tech.',
@@ -342,6 +342,47 @@ const fr = {
     prev: 'Photo précédente',
     next: 'Photo suivante',
   },
+  privacy: {
+    title: 'Confidentialité',
+    lead: 'Ce que SheSpeaks fait des informations que tu nous confies, combien de temps nous les gardons, et comment les faire corriger ou effacer.',
+    updated: 'Dernière mise à jour : décembre 2026',
+    footer: 'Confidentialité',
+    formNote: 'En remplissant ce formulaire, tu acceptes que SheSpeaks utilise tes réponses pour t’accompagner.',
+    formLink: 'Ce que nous faisons de tes données',
+    sections: [
+      { h: 'Qui sommes-nous', p: ['SheSpeaks est un programme gratuit de Techies Connect qui accompagne des femmes de la tech jusqu’à la scène. Nous sommes responsables des informations recueillies sur ce site.', 'Pour toute question sur tes données : shespeaks@techiesconnect.org.'] },
+      { h: 'Ce que nous recueillons', p: [
+        'Quand tu remplis le formulaire : ton nom, ton numéro WhatsApp, ton email, ce que tu fais dans la tech et depuis combien de temps, et tes réponses sur ta prise de parole, ton sujet et ce que tu transmets déjà.',
+        'Ta photo, seulement si tu choisis d’en envoyer une et coches la case qui l’autorise.',
+        'Nos échanges avec toi : les propositions de sujets, tes réponses et tes messages.',
+      ] },
+      { h: 'Pourquoi', p: [
+        'Pour te contacter et t’accompagner : préparer ton sujet et ta présentation, t’envoyer des rappels, préparer ta candidature à l’événement que tu as choisi.',
+        'Pour présenter ton talk sur le site (ton nom, ta photo, ton témoignage), seulement si tu es d’accord.',
+        'Pour te recontacter et te proposer d’accompagner une future candidate, seulement si tu as répondu oui ou peut-être à cette question.',
+        'Pour compter, sans te nommer, ce que le programme a accompli : les chiffres affichés sur l’accueil.',
+        'Nous ne vendons aucune donnée et ne faisons pas de publicité.',
+      ] },
+      { h: 'Qui y a accès, et où vont les données', p: [
+        'L’équipe SheSpeaks (les coachs) voit ton dossier.',
+        'Le site et ses données sont hébergés sur un serveur en Allemagne ; les sauvegardes sont gardées chez Cloudflare (R2).',
+        'Les emails partent par le service Resend, aux États-Unis.',
+        'Quand une coach demande des idées de sujets, une partie de tes réponses (ce que tu fais, tes centres d’intérêt, ce que tu transmets) est envoyée à un fournisseur d’intelligence artificielle, Anthropic ou OpenAI, aux États-Unis. Jamais ton nom, ton numéro ni ton email ; les coordonnées que tu aurais écrites dans une réponse sont masquées.',
+      ] },
+      { h: 'Combien de temps nous les gardons', p: [
+        'Ton dossier est gardé 5 ans après ta dernière édition SheSpeaks. Ensuite, ton nom, ton numéro, ton email et tes photos sont effacés ; le reste est gardé sans ton identité, pour l’histoire du programme et ses chiffres.',
+        'Un talk publié sur le site reste en ligne tant que tu es d’accord.',
+        'Une donnée effacée disparaît aussi de nos sauvegardes sous 8 semaines.',
+      ] },
+      { h: 'Tes droits', p: [
+        'Tu peux à tout moment demander à voir tes données, les corriger ou les faire effacer, refuser d’être recontactée, ou retirer ton accord pour ta photo ou la publication de ton talk.',
+        'Écris-nous à shespeaks@techiesconnect.org : nous répondons sous 30 jours.',
+      ] },
+      { h: 'Cookies', p: ['Le site n’utilise que les cookies nécessaires : un pour ta langue, un pour retrouver ton formulaire, un pour la connexion des coachs. Aucun cookie de mesure d’audience ni de publicité.'] },
+      { h: 'Loi applicable', p: ['Ces règles suivent la loi n° 2024/017 du 23 décembre 2024 relative à la protection des données à caractère personnel au Cameroun.'] },
+      { h: 'Modifications', p: ['Si cette page change, la date en haut change aussi. Pour un changement important, nous te prévenons par email.'] },
+    ],
+  },
   articles: {
     title: 'Articles',
     lead: 'Ce que SheSpeaks raconte de ses éditions et de ses speakeuses.',
@@ -390,7 +431,7 @@ const en: Dict = {
   home: {
     metaTitle: 'SheSpeaks · Take the floor on tech stages',
     metaDescription: 'SheSpeaks supports young professionals and students in tech so they take the floor at tech events.',
-    nav: { events: 'Events', who: 'Who can join', how: 'How it works', formats: 'Formats', join: 'How to join', faq: 'Questions', talks: 'Talks', articles: 'Articles', skip: 'Skip to content', sections: 'Sections' },
+    nav: { events: 'Events', who: 'Who can join', how: 'How it works', formats: 'Formats', join: 'How to join', faq: 'Questions', talks: 'Talks', articles: 'Articles', privacy: 'Privacy', skip: 'Skip to content', sections: 'Sections' },
     hero: {
       eyebrow: 'Supporting future generations of women',
       h1: 'Take the floor on tech stages.',
@@ -688,6 +729,47 @@ const en: Dict = {
     close: 'Close',
     prev: 'Previous photo',
     next: 'Next photo',
+  },
+  privacy: {
+    title: 'Privacy',
+    lead: 'What SheSpeaks does with the information you share with us, how long we keep it, and how to have it corrected or erased.',
+    updated: 'Last updated: December 2026',
+    footer: 'Privacy',
+    formNote: 'By filling in this form, you agree that SheSpeaks uses your answers to support you.',
+    formLink: 'What we do with your data',
+    sections: [
+      { h: 'Who we are', p: ['SheSpeaks is a free programme by Techies Connect that supports women in tech all the way to the stage. We are responsible for the information collected on this site.', 'For any question about your data: shespeaks@techiesconnect.org.'] },
+      { h: 'What we collect', p: [
+        'When you fill in the form: your name, your WhatsApp number, your email, what you do in tech and for how long, and your answers about public speaking, your topic and what you already share with others.',
+        'Your photo, only if you choose to send one and tick the box that allows it.',
+        'Our exchanges with you: topic proposals, your answers and your messages.',
+      ] },
+      { h: 'Why', p: [
+        'To contact and support you: preparing your topic and your talk, sending you reminders, preparing your application to the event you chose.',
+        'To present your talk on the site (your name, your photo, your testimonial), only if you agree.',
+        'To contact you again and suggest you support a future candidate, only if you answered yes or maybe to that question.',
+        'To count, without naming you, what the programme has achieved: the figures shown on the home page.',
+        'We sell no data and run no advertising.',
+      ] },
+      { h: 'Who has access, and where the data goes', p: [
+        'The SheSpeaks team (the coaches) sees your file.',
+        'The site and its data are hosted on a server in Germany; backups are kept with Cloudflare (R2).',
+        'Emails are sent through the Resend service, in the United States.',
+        'When a coach asks for topic ideas, part of your answers (what you do, your interests, what you share with others) is sent to an artificial intelligence provider, Anthropic or OpenAI, in the United States. Never your name, your number or your email; contact details you may have typed in an answer are masked.',
+      ] },
+      { h: 'How long we keep it', p: [
+        'Your file is kept for 5 years after your last edition of SheSpeaks. After that, your name, number, email and photos are erased; the rest is kept without your identity, for the programme’s history and figures.',
+        'A talk published on the site stays online as long as you agree.',
+        'Erased data also disappears from our backups within 8 weeks.',
+      ] },
+      { h: 'Your rights', p: [
+        'At any time you can ask to see your data, correct it or have it erased, refuse to be contacted again, or withdraw your consent for your photo or the publication of your talk.',
+        'Write to us at shespeaks@techiesconnect.org: we answer within 30 days.',
+      ] },
+      { h: 'Cookies', p: ['The site only uses the cookies it needs: one for your language, one to find your form again, one for coaches to sign in. No audience measurement or advertising cookies.'] },
+      { h: 'Applicable law', p: ['These rules follow Law No. 2024/017 of 23 December 2024 on the protection of personal data in Cameroon.'] },
+      { h: 'Changes', p: ['If this page changes, the date at the top changes too. For an important change, we let you know by email.'] },
+    ],
   },
   articles: {
     title: 'Articles',
