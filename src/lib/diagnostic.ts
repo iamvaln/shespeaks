@@ -72,7 +72,8 @@ export async function submitScreen(token: string | null, screenId: string, value
   const branch: Branch | null = (screenId === 'diag2' ? (values['D6'] as Branch | undefined) : undefined) ?? c?.branch ?? null;
   // the « Transmission » screen belongs to her flow only when the event she chose (on this very screen, or before) asks for it
   const transmission = asksTransmission(merged['P2'] ?? c?.city, refs);
-  if (screenId !== 'profile' && screenId !== 'diag1' && screenId !== 'diag2' && !flowFor(branch, transmission).includes(screenId)) {
+  // no screen after diag2 before the pivot is set: without a branch the transmission screen would be the last one and finish the form
+  if (screenId !== 'profile' && screenId !== 'diag1' && screenId !== 'diag2' && (!branch || !flowFor(branch, transmission).includes(screenId))) {
     return { ok: false, errors: {}, fatal: 'wrong_branch' };
   }
 
@@ -178,7 +179,9 @@ export async function submitScreen(token: string | null, screenId: string, value
     const furthest = flow.indexOf(cur.current_screen);
     const sameBranch = newBranch === cur.branch;
     // Resume pointer = furthest screen reached (editing an earlier screen does not move it backwards).
-    const pointer = nextId !== 'done' && sameBranch && furthest > idx + 1 ? cur.current_screen : nextId;
+    // she moved to an event that asks the transmission questions while already past them: she resumes there, never beyond unanswered ones
+    const reopened = screenId === 'profile' && transmission && !asksTransmission(cur.city, refs) && furthest > flow.indexOf('transmission');
+    const pointer = reopened ? 'transmission' : nextId !== 'done' && sameBranch && furthest > idx + 1 ? cur.current_screen : nextId;
     await touchCandidate(id, true);
     // The last screen finishes the form in this same transaction: the « done » marker, the end date, the status and the subject row go
     // together or not at all (a failure leaves her on the last screen, never « done » without a date). The mails go out after the commit.

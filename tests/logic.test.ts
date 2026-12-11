@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { DEFAULT_REFS, OTHER_EVENT, SCREENS, asksTransmission, flowFor, isEmail, resumeScreen, totalSteps, validateScreen } from '../src/lib/questions.ts';
+import { DEFAULT_REFS, OTHER_EVENT, SCREENS, asksTransmission, flowFor, hasTransmissionAnswers, isEmail, resumeScreen, totalSteps, validateScreen } from '../src/lib/questions.ts';
 import { generateTracks } from '../src/lib/topics.ts';
 import { assembleAbstract } from '../src/lib/abstract.ts';
 import { autoChecks } from '../src/lib/review.ts';
@@ -167,4 +167,11 @@ test('T1: « Pas encore » does not combine; unknown values are refused; T4 and 
   assert.equal(validateScreen(SCREENS.diag2, { D4: 'talk', P5: 'fr', D5: '1-2', D6: 'A' }, DEFAULT_REFS).T5, 'required');
   assert.equal(validateScreen(SCREENS.diag2, { D4: 'talk', P5: 'fr', D5: '1-2', D6: 'A', T5: 'peut-etre' }, DEFAULT_REFS).T5, undefined);
   assert.equal(validateScreen(SCREENS.diag2, { D4: 'talk', P5: 'fr', D5: '1-2', D6: 'A', T5: 'jamais' }, DEFAULT_REFS).T5, 'invalid');
+});
+
+test('the fiche shows the transmission group only when she answered it', () => {
+  assert.equal(hasTransmissionAnswers({ T1: ['mentorat'] }), true);
+  assert.equal(hasTransmissionAnswers({ T3: 'Git' }), true);
+  assert.equal(hasTransmissionAnswers({ T5: 'oui', D4: 'talk' }), false, 'T5 alone is not the transmission screen');
+  assert.equal(hasTransmissionAnswers({}), false);
 });

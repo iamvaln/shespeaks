@@ -121,3 +121,23 @@ test('the admin list knows her « marraine » answer and whether her event asks 
   assert.equal(o.mentor, null);
   assert.equal(o.asks_transmission, false);
 });
+
+test('the transmission screen sent before diag2 is refused: it never finishes a form without a branch', { skip }, async () => {
+  const { box, ip: from } = fresh();
+  const p = await diag.submitScreen(null, 'profile', profile(box, 'iwd'), 'fr', from);
+  assert.equal(p.ok, true);
+  const t = await diag.submitScreen(p.token, 'transmission', TRANS, 'fr');
+  assert.equal(t.ok, false, JSON.stringify(t));
+  assert.equal(t.fatal, 'wrong_branch');
+  const [row] = await raw`select completed_at, status from candidates where token = ${p.token}`;
+  assert.equal(row.completed_at, null);
+  assert.equal(row.status, 'en_cours');
+});
+
+test('moving past diag2 to an event with the switch sends her back to the transmission screen', { skip }, async () => {
+  const c = await upToDiag2('devfest');
+  assert.equal((await diag.submitScreen(c.token, 'a1', { A2: ['web'] }, 'fr')).ok, true);
+  assert.equal((await raw`select current_screen from candidates where id = ${c.id}`)[0].current_screen, 'a2');
+  assert.equal((await diag.submitScreen(c.token, 'profile', profile(c.box, 'iwd'), 'fr')).ok, true);
+  assert.equal((await diag.wizardState(await data.getCandidate(c.id))).candidate.current, 'transmission', 'she resumes where the new questions are');
+});

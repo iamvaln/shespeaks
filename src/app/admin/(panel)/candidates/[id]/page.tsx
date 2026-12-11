@@ -7,7 +7,7 @@ import {
   eventLabelFor, eventFor, getAnswers, getCandidate, getCoach, getPhotos, getRefs, getSubject, getTracks, listCoaches,
 } from '@/lib/data';
 import {
-  APPLICATION_STATES, AUDIENCES, FORMATS, SCREENS, SELF_CHECKS, TRANSMISSION_CODES, asksTransmission, flowFor, labelOf, resolveOptions, resumeScreen, visibleQuestions, type Answer, type Question,
+  APPLICATION_STATES, AUDIENCES, FORMATS, SCREENS, SELF_CHECKS, asksTransmission, flowFor, hasTransmissionAnswers, labelOf, resolveOptions, resumeScreen, visibleQuestions, type Answer, type Question,
 } from '@/lib/questions';
 import { buildRoadmap } from '@/lib/roadmap';
 import { RoadmapView } from '@/components/RoadmapView';
@@ -164,8 +164,8 @@ export default async function Fiche({ params, searchParams }: { params: Promise<
   };
   const question = (sid: 'profile' | 'diag2', code: string) => SCREENS[sid].questions.find((q) => q.code === code)!;
   const asks = asksTransmission(c.city, refs);
-  // the « Transmission » answers stay on the fiche when a coach turns the switch off after she gave them
-  const screens = flowFor(c.branch, asks || TRANSMISSION_CODES.some((k) => a[k] !== undefined)).filter((s) => SCREENS[s].kind === 'form' || SCREENS[s].kind === 'draft');
+  // the « Transmission » group shows her answers only: none for a dossier from before the switch, and they stay if a coach turns it off
+  const screens = flowFor(c.branch, hasTransmissionAnswers(a)).filter((s) => SCREENS[s].kind === 'form' || SCREENS[s].kind === 'draft');
   const progress = c.completed_at ? null : screenProgress(c, asks);
   const stage = STAGES.indexOf(c.status);
   const stageLabel = (s: string) => statusLabel(s);

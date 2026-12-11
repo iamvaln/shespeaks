@@ -329,6 +329,8 @@ const transmission: Screen = {
   ],
 };
 export const TRANSMISSION_CODES = ['T1', 'T2', 'T3', 'T4'] as const;
+/** She answered the « Transmission » screen (T5, asked to everyone, does not count): the fiche shows the group only then. */
+export const hasTransmissionAnswers = (a: Answers): boolean => TRANSMISSION_CODES.some((k) => a[k] !== undefined);
 /** Whether the event she chose (answer P2, or candidates.city) gets the « Transmission » screen. */
 export const asksTransmission = (event: unknown, refs: Pick<Refs, 'transmission'>): boolean =>
   typeof event === 'string' && event !== '' && refs.transmission.includes(event);
