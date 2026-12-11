@@ -29,6 +29,8 @@ export interface Question {
   scaleLabels?: [Loc, Loc];
   /** Only shown when predicate is true */
   showIf?: (a: Answers) => boolean;
+  /** multi: an option value that cannot be combined with the others (« Pas encore ») */
+  exclusive?: string;
 }
 
 export type ScreenKind = 'form' | 'draft' | 'review';
@@ -47,6 +49,8 @@ export interface Refs {
   angles: Option[];
   /** events candidates can take part in (from the admin calendar); « another event » only names the choice of dossiers that already exist */
   events: Option[];
+  /** keys of the events whose candidates get the « Transmission » screen (devfest_events.ask_transmission) */
+  transmission: string[];
 }
 
 import { typoFr } from './text.ts';
@@ -82,7 +86,7 @@ export const DEFAULT_ANGLES: Option[] = [
 ];
 
 export const OTHER_EVENT: Option = opt('autre', 'Autre événement', 'Another event');
-export const DEFAULT_REFS: Refs = { domains: DEFAULT_DOMAINS, angles: DEFAULT_ANGLES, events: [OTHER_EVENT] };
+export const DEFAULT_REFS: Refs = { domains: DEFAULT_DOMAINS, angles: DEFAULT_ANGLES, events: [OTHER_EVENT], transmission: [] };
 
 export const AUDIENCES: Option[] = [
   opt('debutant', 'Débutant·es', 'Beginners'),
@@ -262,8 +266,75 @@ const diag2: Screen = {
         opt('D', 'J’ai déjà rédigé ma proposition (titre et résumé)', 'I have already written my proposal (title and abstract)'),
       ],
     },
+    {
+      code: 'T5',
+      type: 'single',
+      required: true,
+      label: L('Après ton talk, aimerais-tu accompagner à ton tour une future candidate SheSpeaks ?', 'After your talk, would you like to support a future SheSpeaks candidate in turn?'),
+      help: L('Si tu réponds oui ou peut-être, l’équipe SheSpeaks pourra te recontacter pour te proposer d’accompagner une candidate. Tu resteras libre d’accepter ou non.', 'If you answer yes or maybe, the SheSpeaks team may contact you to suggest supporting a candidate. You’ll always be free to say no.'),
+      options: [opt('oui', 'Oui', 'Yes'), opt('peut-etre', 'Peut-être', 'Maybe'), opt('non', 'Non', 'No')],
+    },
   ],
 };
+
+/** What she already shares, and in what setting: only for the candidates of an event whose switch is on (devfest_events.ask_transmission). */
+const transmission: Screen = {
+  id: 'transmission',
+  kind: 'form',
+  block: L('Ton projet', 'Your project'),
+  title: L('Transmission', 'Sharing what you know'),
+  intro: L('Le thème de cet événement parle d’élever les autres en s’élevant : dis-nous ce que tu transmets déjà.', 'This event’s theme is about lifting others as you climb: tell us what you already share.'),
+  questions: [
+    {
+      code: 'T1',
+      type: 'multi',
+      required: true,
+      min: 1,
+      exclusive: 'pas-encore',
+      label: L('Où transmets-tu déjà ce que tu sais ?', 'Where do you already share what you know?'),
+      help: L('Plusieurs choix possibles.', 'Several choices possible.'),
+      options: [
+        opt('communaute', 'Communauté tech ou association', 'Tech community or association'),
+        opt('mentorat', 'Mentorat d’une personne', 'Mentoring someone'),
+        opt('enseignement', 'Enseignement ou formation', 'Teaching or training'),
+        opt('travail', 'Au travail (collègues, stagiaires)', 'At work (colleagues, interns)'),
+        opt('reseaux', 'Réseaux sociaux, blog, vidéos', 'Social media, blog, videos'),
+        opt('proches', 'Famille, quartier, église…', 'Family, neighbourhood, church…'),
+        opt('pas-encore', 'Pas encore', 'Not yet'),
+      ],
+    },
+    {
+      code: 'T2',
+      type: 'longtext',
+      required: false,
+      maxLength: 1500,
+      label: L('Raconte une fois où tu as aidé quelqu’un à progresser', 'Tell us about a time you helped someone grow'),
+      help: L('Qui, sur quoi, comment.', 'Who, on what, how.'),
+    },
+    { code: 'T3', type: 'text', required: false, maxLength: 160, label: L('Qu’est-ce que tu pourrais apprendre à quelqu’un en une heure ?', 'What could you teach someone in one hour?') },
+    {
+      code: 'T4',
+      type: 'multi',
+      required: true,
+      min: 1,
+      label: L('Dans quel cadre te sens-tu le plus à l’aise pour transmettre ?', 'In what setting are you most comfortable sharing?'),
+      help: L('Plusieurs choix possibles.', 'Several choices possible.'),
+      options: [
+        opt('talk', 'Un talk devant une salle', 'A talk in front of a room'),
+        opt('atelier', 'Un atelier pratique', 'A hands-on workshop'),
+        opt('mentorat', 'Un mentorat suivi', 'Ongoing mentoring'),
+        opt('groupe', 'Une discussion en petit groupe', 'A small-group discussion'),
+        opt('contenu', 'Un contenu écrit ou vidéo', 'Written or video content'),
+      ],
+    },
+  ],
+};
+export const TRANSMISSION_CODES = ['T1', 'T2', 'T3', 'T4'] as const;
+/** She answered the « Transmission » screen (T5, asked to everyone, does not count): the fiche shows the group only then. */
+export const hasTransmissionAnswers = (a: Answers): boolean => TRANSMISSION_CODES.some((k) => a[k] !== undefined);
+/** Whether the event she chose (answer P2, or candidates.city) gets the « Transmission » screen. */
+export const asksTransmission = (event: unknown, refs: Pick<Refs, 'transmission'>): boolean =>
+  typeof event === 'string' && event !== '' && refs.transmission.includes(event);
 
 // Branch letters are internal routing: the candidate only sees "Ton sujet" (the screen title tells screens apart).
 const aBlock = L('Ton sujet', 'Your topic');
@@ -419,7 +490,7 @@ const d2: Screen = {
   questions: [],
 };
 
-export const SCREENS: Record<string, Screen> = { profile, diag1, diag2, a1, a2, b1, b2, c1, c2, d1, d2 };
+export const SCREENS: Record<string, Screen> = { profile, diag1, diag2, transmission, a1, a2, b1, b2, c1, c2, d1, d2 };
 
 export const BRANCH_SCREENS: Record<Branch, string[]> = {
   A: ['a1', 'a2'],
@@ -430,22 +501,25 @@ export const BRANCH_SCREENS: Record<Branch, string[]> = {
 
 /** Ordered screens of the whole form for a given branch (undefined = pivot not answered yet).
  *  The speaker photo is not part of it: it comes with the preparation of the submission, from the roadmap. */
-export function flowFor(branch?: Branch | null): string[] {
-  const base = ['profile', 'diag1', 'diag2'];
+export function flowFor(branch?: Branch | null, transmission = false): string[] {
+  const base = ['profile', 'diag1', 'diag2', ...(transmission ? ['transmission'] : [])];
   return branch ? [...base, ...BRANCH_SCREENS[branch]] : base;
 }
 
 /** The screen to show for a stored resume pointer. One that is no longer part of the form (the old 'photo' screen,
  *  which the previous release can still write while it serves traffic) falls back to the last screen of the branch. */
-export function resumeScreen(branch: Branch | null | undefined, current: string): string {
+export function resumeScreen(branch: Branch | null | undefined, current: string, transmission = false): string {
   if (current === 'done') return 'done';
-  const flow = flowFor(branch);
-  return flow.includes(current) ? current : flow[flow.length - 1];
+  const flow = flowFor(branch, transmission);
+  if (flow.includes(current)) return current;
+  // the switch of her event was turned off while she stood on the transmission screen: go on with the screen after it, skipping none
+  if (current === 'transmission') return flow[flow.indexOf('diag2') + 1] ?? 'diag2';
+  return flow[flow.length - 1];
 }
 
 /** Total number of steps shown in the progress bar, including the final confirmation screen. */
-export function totalSteps(branch?: Branch | null): number {
-  return (branch ? flowFor(branch).length : 3 + 2) + 1;
+export function totalSteps(branch?: Branch | null, transmission = false): number {
+  return (branch ? flowFor(branch, transmission).length : 3 + (transmission ? 1 : 0) + 2) + 1;
 }
 
 export function visibleQuestions(screen: Screen, a: Answers): Question[] {
@@ -500,6 +574,7 @@ export function validateScreen(screen: Screen, a: Answers, refs: Refs): FieldErr
         }
         const valid = resolveOptions(q, refs).map((o) => o.value);
         if (!v.every((x) => valid.includes(x))) errors[q.code] = 'invalid';
+        else if (q.exclusive && v.includes(q.exclusive) && v.length > 1) errors[q.code] = 'exclusive';
         else if (q.min && v.length < q.min) errors[q.code] = 'required';
         else if (q.max && v.length > q.max) errors[q.code] = 'too_many';
         break;

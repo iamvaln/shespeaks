@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
-  SCREENS, SELF_CHECKS, flowFor, totalSteps, visibleQuestions, resolveOptions,
+  SCREENS, SELF_CHECKS, asksTransmission, flowFor, totalSteps, visibleQuestions, resolveOptions,
   type Answers, type Answer, type Branch, type Locale, type Question, type Refs,
 } from '@/lib/questions';
 import { assembleAbstract } from '@/lib/abstract';
@@ -39,10 +39,11 @@ export function Wizard({ init, locale }: { init: WizardInit; locale: Locale }) {
   const first = useRef(true);
 
   const branch = (answers['D6'] as Branch | undefined) ?? null;
-  const flow = flowFor(branch);
+  const transmission = asksTransmission(answers['P2'], init.refs); // the same rule as the server: the event she chose asks for it
+  const flow = flowFor(branch, transmission);
   const screen = SCREENS[screenId];
   const idx = Math.max(0, flow.indexOf(screenId));
-  const total = totalSteps(branch);
+  const total = totalSteps(branch, transmission);
   const questions = useMemo(() => visibleQuestions(screen, answers), [screen, answers]);
 
   // after React has committed the banner (a timer can run before it exists): scroll to it and give it focus
@@ -134,6 +135,10 @@ export function Wizard({ init, locale }: { init: WizardInit; locale: Locale }) {
             <p className="form-block">{screen.block[locale]}</p>
             <h1 className="form-title" ref={head} tabIndex={-1}>{screen.title[locale]}</h1>
             {screen.intro && <p className="form-intro">{screen.intro[locale]}</p>}
+            {screenId === 'profile' && (
+              // a new tab: what she has typed on this screen is not saved yet
+              <p className="form-intro">{t(locale).privacy.formNote} <a href="/confidentialite" target="_blank" rel="noopener">{t(locale).privacy.formLink}</a></p>
+            )}
           </header>
 
           {banner && <div className="banner" role="alert" ref={bannerBox} tabIndex={-1}>{banner}</div>}
