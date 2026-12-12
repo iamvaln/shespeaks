@@ -121,7 +121,6 @@ export async function getFormRefs(today = todayIso(), own?: Pick<Candidate, 'cit
 
 // ---- candidates --------------------------------------------------------------
 export const getCandidate = (id: number) => get<Candidate>('SELECT * FROM candidates WHERE id=?', id);
-export const getCandidateByToken = async (token: string) => (token ? get<Candidate>('SELECT * FROM candidates WHERE token=?', token) : undefined);
 
 /** Least-loaded active coach (with a single coach at launch this is always her). */
 export async function pickCoachId(): Promise<number | null> {

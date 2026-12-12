@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { candidateCoachMessage, coachCandidateMessage, candidateAccessLinks, candidateChoiceSent, candidateClosingReminder, candidateExchangeReminder, candidateSubmitReminder, candidatePhotoRequested, candidateProposalReminder, candidateReadyToSubmit, candidateSubjectSent, coachCandidateAnswered } from '../src/lib/mail.ts';
+import { candidateCoachMessage, coachCandidateMessage, candidateChoiceSent, candidateClosingReminder, candidateExchangeReminder, candidateSubmitReminder, candidatePhotoRequested, candidateProposalReminder, candidateReadyToSubmit, candidateSubjectSent, coachCandidateAnswered } from '../src/lib/mail.ts';
 
 const url = 'https://shespeaks.test/reprendre/tok';
 const ai = /\bIA\b|\bAI\b|intelligence artificielle|artificial intelligence|Claude|OpenAI|GPT/i;
@@ -14,7 +14,6 @@ test('candidate emails exist in French and English, carry her link, never mentio
       ...[3, 1, 0].map((daysLeft) => candidateClosingReminder({ name: 'Aïcha' }, url, loc, { daysLeft, deadline: '26 octobre 2026', step: { done: 3, total: 6 } })),
       ...(['choix', 'sujet', 'photo'] as const).flatMap((what) => [7, 1, 0].map((daysLeft) => candidateExchangeReminder('Aïcha', url, loc, { what, daysLeft, deadline: '26 octobre 2026' }))),
       ...[7, 0].flatMap((daysLeft) => [candidateSubmitReminder('Aïcha', url, loc, { daysLeft, date: '26 octobre 2026', kind: 'internal', callCloses: '31 octobre 2026', where: 'Sessionize' }), candidateSubmitReminder('Aïcha', url, loc, { daysLeft, date: '31 octobre 2026', kind: 'cfp', callCloses: null, where: null })]),
-      candidateAccessLinks([{ event: 'DevFest Douala 2026', date: '9 octobre 2026', url }], loc),
     ];
     for (const m of all) {
       assert.ok(m.html.includes(url) && m.text.includes(url), m.subject);

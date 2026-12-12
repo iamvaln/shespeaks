@@ -8,8 +8,7 @@ import {
 import { assembleAbstract } from './abstract.ts';
 import { autoChecks } from './review.ts';
 import { generateTracks } from './topics.ts';
-import { journeysOf } from './resume-code.ts';
-import { requestAccess } from './access.ts';
+import { journeysOf, requestAccess } from './access.ts';
 import { admission } from './admission.ts';
 import { todayIso } from './dates.ts';
 import { emailDomainAccepts, isWhatsappNumber, mailboxKey, strictContactChecks } from './contact.ts';
@@ -51,7 +50,7 @@ export async function wizardState(c: Candidate): Promise<WizardState> {
 
 export type SubmitResult =
   | { ok: false; errors: FieldErrors; fatal?: string; canStartNew?: boolean; closedOn?: string | null }
-  | { ok: true; token: string; next: string; created: boolean; completed: boolean };
+  | { ok: true; token: string; candidateId: number; next: string; created: boolean; completed: boolean };
 
 /**
  * Persist one screen (autosave at every step). `token` null = no candidate yet (only the profile screen can create one).
@@ -86,7 +85,7 @@ export async function submitScreen(token: string | null, screenId: string, value
   if (Object.keys(errors).length) return { ok: false, errors };
 
   // Her journey is found by her email, not by the browser (an in-app browser keeps no cookie, she may switch phones): an address that
-  // already has a journey does not start a second one. She receives a code and her links by email and types the code back (resume-code.ts).
+  // already has a journey does not start a second one. She receives a code by email and types it back (access.ts).
   // Another journey (another event) can be started only once all of hers are finished, and only when she asks for it.
   if (screenId === 'profile' && !c) {
     const email = String(merged['P4'] ?? '').trim();
@@ -196,7 +195,7 @@ export async function submitScreen(token: string | null, screenId: string, value
     deferMail(() => sendMail({ ...m, to: fresh.email!, kind: 'candidate_started', candidateId: fresh.id }));
   }
   if (result.finishedNow) deferMail(() => notifyCompletion(fresh.id)); // after the response: the candidate never waits on email
-  return { ok: true, token: result.token, next: result.nextId, created: result.created, completed: result.nextId === 'done' };
+  return { ok: true, token: result.token, candidateId: result.id, next: result.nextId, created: result.created, completed: result.nextId === 'done' };
 }
 
 /**

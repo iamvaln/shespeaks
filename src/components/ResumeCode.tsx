@@ -3,7 +3,7 @@ import { useState } from 'react';
 
 type D = { codeLabel: string; codeSubmit: string; codeWrong: string; codeResend: string; codeResent: string; limited: string; retry: string };
 
-/** Types back the code received by email: her journey opens in this browser, whatever browser it is. */
+/** Types back the code received by email: her dossier opens in this browser (a session), whatever browser it is. */
 export function ResumeCode({ email, d }: { email: string; d: D }) {
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ text: string; ok: boolean } | null>(null);
@@ -15,8 +15,8 @@ export function ResumeCode({ email, d }: { email: string; d: D }) {
         setBusy(true); setMsg(null);
         const code = String(new FormData(e.currentTarget).get('code') ?? '');
         const r = await fetch('/api/acces/code', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email, code }) }).catch(() => null);
-        const j = (await r?.json().catch(() => null)) as { ok?: boolean; next?: string } | null;
-        if (r?.ok && j?.ok && j.next) { window.location.assign(j.next); return; }
+        const j = (await r?.json().catch(() => null)) as { ok?: boolean; next?: string; others?: number } | null;
+        if (r?.ok && j?.ok && j.next) { window.location.assign(j.others ? '/acces/dossier' : j.next); return; } // several dossiers: she chooses
         setBusy(false);
         setMsg({ text: r?.status === 429 ? d.limited : r && r.status < 500 ? d.codeWrong : d.retry, ok: false });
       }}>

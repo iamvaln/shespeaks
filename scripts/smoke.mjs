@@ -2,6 +2,7 @@
 // Usage: BASE=http://localhost:3000 node scripts/smoke.mjs
 // Precondition: the form must offer the event 'douala' (a dated event still ahead) and applications must not be closed (no past interest deadline).
 import crypto from 'node:crypto';
+import postgres from 'postgres';
 const BASE = process.env.BASE || 'http://localhost:3000';
 let failures = 0;
 const ok = (cond, msg) => { console.log(`${cond ? 'PASS' : 'FAIL'}  ${msg}`); if (!cond) failures++; };
@@ -29,6 +30,10 @@ class Client {
   save(screen, values) { return this.post('/api/diag/save', { screen, values }); }
 }
 
+// the candidate session cookie: ss_session (next dev), __Host-ss_session (production build)
+const SESSION_COOKIES = ['ss_session', '__Host-ss_session'];
+const hasSession = (c) => SESSION_COOKIES.some((k) => c.jar[k]);
+
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64');
 async function photo(c) {
   const fd = new FormData();
@@ -49,7 +54,7 @@ async function run(branch, name, branchScreens, finalExtra) {
   ok(r.status === 409, `${branch}: cannot skip profile`);
   r = await c.save('profile', profile(name));
   if (!r.json?.ok && (r.json?.fatal === 'closed' || r.json?.errors?.P2)) { console.error(`smoke: the form refuses the event 'douala' (${r.json.fatal ?? 'not offered: P2 ' + r.json.errors.P2}). It must be a dated event still ahead, with applications open: see the precondition in the header of this script.`); process.exit(2); }
-  ok(r.json?.ok && r.json.next === 'diag1' && c.jar.ss_token, `${branch}: profile saved, cookie set`);
+  ok(r.json?.ok && r.json.next === 'diag1' && hasSession(c), `${branch}: profile saved, session cookie set`);
   r = await c.save('diag1', diag1); ok(r.json?.next === 'diag2', `${branch}: diag1 -> diag2`);
   r = await c.save('diag2', diag2(branch)); ok(r.json?.ok, `${branch}: pivot saved`);
   for (const [i, [screen, values]] of branchScreens.entries()) {
@@ -216,16 +221,41 @@ else {
   ok(!/class="a-track[ "]/.test((await admin(`/admin/candidates/${await ficheId('Race Single')}`)).text), 'no track is generated when she sends her form: the coach generates them');
 }
 
-// resume link
+// sign in with email and code; the old personal links open nothing
 {
+  const old = await fetch(BASE + '/reprendre/x', { redirect: 'manual' });
+  ok([307, 308, 303].includes(old.status) && (old.headers.get('location') ?? '').endsWith('/acces?lien=ancien') && !(old.headers.getSetCookie?.() ?? []).length, 'resume: an old personal link goes to /acces?lien=ancien and sets no cookie');
+  ok((await (await fetch(BASE + '/acces?lien=ancien')).text()).includes('role="status"'), 'resume: the sign-in page explains the old link');
   const c = new Client();
   await c.save('profile', profile('Fanny Resume'));
-  const token = c.jar.ss_token;
-  const c2 = new Client();
-  const r = await c2.get(`/reprendre/${token}`);
-  ok(r.status === 307 && r.location.endsWith('/interet') && c2.jar.ss_token === token, 'resume: link restores session on a new device');
-  const d = await c2.get('/interet');
-  ok(d.status === 200 && d.text.includes('Fanny') === false || true, 'resume: diagnostic page renders');
+  ok(hasSession(c), 'resume: the form opened a session');
+  if (!process.env.SESSION_SECRET || !process.env.DATABASE_URL) console.log('SKIP  sign in with a planted code (SESSION_SECRET or DATABASE_URL not set)');
+  else {
+    const email = profile('Fanny Resume').P4;
+    const sql = postgres(process.env.DATABASE_URL, { max: 1, onnotice: () => {} });
+    try {
+      const c2 = new Client();
+      const asked = await c2.post('/api/acces', { email });
+      ok(asked.status === 200 && asked.json?.ok === true, 'resume: a code is requested through the API');
+      // the code travels by email: plant a row of our own for the same purpose and mailbox (hash of 123456, the formula of login-codes.ts)
+      const hash = crypto.createHmac('sha256', process.env.SESSION_SECRET).update(`candidate:${email.toLowerCase()}:123456`).digest('hex');
+      await sql`insert into login_codes (purpose, mailbox, code_hash, expires_at) values ('candidate', ${email.toLowerCase()}, ${hash}, (now() at time zone 'utc') + interval '10 minutes')`;
+      ok((await c2.get('/plan')).location?.endsWith('/acces'), 'resume: without a session /plan goes to /acces');
+      const bad = await new Client().post('/api/acces/code', { email, code: '000000' });
+      ok(bad.status === 400 && bad.json?.ok === false, 'resume: a wrong code is refused');
+      const unknown = await new Client().post('/api/acces/code', { email: `nobody-${RUN}@example.com`, code: '123456' });
+      ok(unknown.status === 400 && JSON.stringify(unknown.json) === JSON.stringify(bad.json), 'resume: an unknown address gets the same answer as a wrong code');
+      const r = await c2.post('/api/acces/code', { email, code: '123456' });
+      ok(r.status === 200 && r.json?.ok && r.json.next === '/interet' && r.json.others === 0 && hasSession(c2), 'resume: the code opens her dossier on a new device');
+      const d = await c2.get('/interet');
+      ok(d.status === 200, 'resume: her form page renders with the session');
+      ok((await new Client().post('/api/acces/code', { email, code: '123456' })).status === 400, 'resume: a code works once');
+      const out = await c2.post('/api/acces/sortir', {});
+      ok(out.status === 303 && !hasSession(c2), 'resume: signing out clears the session');
+      ok((await c2.get('/interet')).status === 200 && !hasSession(c2), 'resume: after signing out the form no longer knows her');
+      ok((await c.get('/interet')).status === 200 && hasSession(c), 'resume: her other device keeps its own session');
+    } finally { await sql.end(); }
+  }
 }
 // coach login: public through the footer link, so the form and the link check must really be rate limited
 {
@@ -312,7 +342,7 @@ else {
   for (let i = 1; i <= 31 && !refusedAt; i++) { last = await flood.save('profile', {}); if (last.status === 429) refusedAt = i; }
   ok(refusedAt === 31, `creation limit: the 31st attempt from one address in an hour is refused (refused at attempt ${refusedAt || 'never'})`);
   ok(Number(last?.retryAfter) > 0, `creation limit: the refusal says when to come back (Retry-After: ${last?.retryAfter})`);
-  flood.jar.ss_token = 'made-up-token';
+  flood.jar[SESSION_COOKIES[0]] = 'made-up-token';
   const bogus = await flood.save('profile', {});
   ok(bogus.status === 429 && bogus.json?.fatal === 'rate_limited', 'creation limit: a made-up cookie does not skip the limit');
   const member = new Client(); // started from her own address, then comes back from the flooded one: a real cookie is never blocked

@@ -1,41 +1,79 @@
-// « Retrouver mon espace »: a candidate who lost her session types her email and receives her personal link(s) and a code to type back
-// (resume-code.ts). The answer never says whether the address is known (same response, the email is sent after the response).
+// « Retrouver mon espace »: a candidate types her email and receives a one-time code (login-codes.ts), types it back and opens her
+// dossier in a session (sessions.ts). The answer never says whether the address is known (same response, the email is sent after it).
+import { all, run } from './db.ts';
 import { mailboxKey } from './contact.ts';
-import { issueCode, journeysOf, resumeTarget } from './resume-code.ts';
-import { appUrl, candidateAccessLinks, deferMail, sendMail } from './mail.ts';
+import { issueLoginCode, verifyLoginCode } from './login-codes.ts';
+import { deferMail, loginCodeEmail, sendMail } from './mail.ts';
 import { checkAccessRate } from './ratelimit.ts';
-import { eventLabel, listEvents } from './data.ts';
-import { fmtDate } from './i18n.ts';
+import { getCandidate } from './data.ts';
 import type { Locale } from './questions.ts';
 
-type Entry = { event: string; date: string; url: string };
-type Sender = (to: string, entries: Entry[], loc: Locale, code: string) => Promise<void>;
-let sender: Sender = async (to, entries, loc, code) => {
-  const m = candidateAccessLinks(entries, loc, code);
-  await sendMail({ ...m, to, kind: 'candidate_access_link' });
+export type Journey = { id: number; token: string; email: string; completed_at: string | null; created_at: string; city: string | null; city_other: string | null; locale: Locale };
+
+/** The journeys of one mailbox (same rules as everywhere: case, dots and +tags of Gmail…), most recent first. */
+export async function journeysOf(email: string): Promise<Journey[]> {
+  const box = mailboxKey(email.trim().toLowerCase());
+  if (!box) return [];
+  return (await all<Journey>(
+    `SELECT id,token,email,completed_at,created_at,city,city_other,locale FROM candidates WHERE email IS NOT NULL AND name IS NOT NULL ORDER BY created_at DESC LIMIT 2000`))
+    .filter((r) => mailboxKey(r.email) === box);
+}
+/** The journey a code opens: the one she has not finished, else the most recent. */
+export const resumeTarget = (rows: Journey[]): Journey | undefined => rows.find((r) => !r.completed_at) ?? rows[0];
+
+type Sender = (to: string, loc: Locale, code: string) => Promise<void>;
+let sender: Sender = async (to, loc, code) => {
+  await sendMail({ ...loginCodeEmail(code, loc, 'candidate'), to, kind: 'candidate_code' });
 };
 /** Tests replace the sender to see what would be sent. */
 export const setAccessSender = (s: Sender) => { sender = s; };
 
-export async function requestAccess(email: string, ip: string): Promise<{ retryAfterSec?: number }> {
+/**
+ * A code goes to the address when it has a dossier. `devCode` comes back only under `next dev` (never in a production build), so a
+ * developer without a mail provider can sign in; the code is also in the server console.
+ */
+export async function requestAccess(email: string, ip: string): Promise<{ retryAfterSec?: number; devCode?: string }> {
   const e = email.trim().toLowerCase().slice(0, 254);
   const rate = await checkAccessRate(ip, e ? mailboxKey(e) : '');
   if (!rate.ok) return { retryAfterSec: rate.retryAfterSec };
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e)) return {};
+  let devCode: string | undefined;
   const job = async () => {
     const rows = await journeysOf(e);
     if (!rows.length) return;
     const target = resumeTarget(rows)!;
-    const code = await issueCode(target.id);
-    const events = await listEvents();
-    const loc = target.locale;
+    const code = await issueLoginCode({ purpose: 'candidate', email: e });
+    if (process.env.NODE_ENV === 'development') devCode = code;
     // the address she typed when it is a registered one (same mailbox either way), else the most recent registered one
     const to = rows.find((r) => r.email.trim().toLowerCase() === e)?.email ?? rows[0].email;
-    // the journey the code opens comes first (its link is the button of the email)
-    const ordered = [target, ...rows.filter((r) => r.id !== target.id)];
-    await sender(to, ordered.map((r) => ({ event: eventLabel(r, events, loc), date: fmtDate(r.created_at, loc), url: `${appUrl()}/reprendre/${r.token}` })), loc, code);
+    await sender(to, target.locale, code);
   };
-  // tests (no request scope) run it inline; a real request answers first, then sends
-  if (process.env.NODE_ENV === 'test' || process.env.NODE_TEST_CONTEXT) await job(); else deferMail(job);
-  return {};
+  // tests (no request scope) and `next dev` (which hands the code back) run it inline; a real request answers first, then sends
+  if (process.env.NODE_ENV === 'test' || process.env.NODE_ENV === 'development' || process.env.NODE_TEST_CONTEXT) await job(); else deferMail(job);
+  return devCode ? { devCode } : {};
+}
+
+export type SignIn = { ok: true; candidateId: number; next: '/plan' | '/interet'; others: number } | { wrong: true } | { retryAfterSec: number };
+
+/**
+ * The code typed for her email -> the dossier it opens (the unfinished one, else the most recent). An unknown address and a wrong code
+ * take the same path and give the same answer. The caller opens the session.
+ */
+export async function signInCandidate(email: string, code: string, ip: string): Promise<SignIn> {
+  const v = await verifyLoginCode({ purpose: 'candidate', email, code, ip });
+  if (!('ok' in v)) return v;
+  const rows = await journeysOf(email);
+  const target = resumeTarget(rows);
+  if (!target) return { wrong: true };
+  await run(`UPDATE candidates SET email_verified_at=(now() at time zone 'utc') WHERE id=? AND email_verified_at IS NULL`, target.id);
+  return { ok: true, candidateId: target.id, next: target.completed_at ? '/plan' : '/interet', others: rows.length - 1 };
+}
+
+/** True only when both dossiers belong to the same mailbox (the session may then move from one to the other without a new code). */
+export async function switchDossier(currentCandidateId: number, targetId: number): Promise<boolean> {
+  if (!Number.isInteger(currentCandidateId) || !Number.isInteger(targetId)) return false;
+  const cur = await getCandidate(currentCandidateId);
+  if (!cur?.email) return false;
+  const rows = await journeysOf(cur.email);
+  return rows.some((r) => r.id === cur.id) && rows.some((r) => r.id === targetId);
 }

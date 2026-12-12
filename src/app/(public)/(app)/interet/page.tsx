@@ -1,6 +1,7 @@
 import { redirect } from 'next/navigation';
 import type { Metadata } from 'next';
-import { getCandidateFromCookie, getLocale } from '@/lib/locale';
+import { getLocale } from '@/lib/locale';
+import { getCandidateFromSession } from '@/lib/session-cookies';
 import { healStuck, wizardState } from '@/lib/diagnostic';
 import { admission } from '@/lib/admission';
 import { getFormRefs } from '@/lib/data';
@@ -11,7 +12,7 @@ import { t } from '@/lib/i18n';
 export const dynamic = 'force-dynamic';
 export async function generateMetadata(): Promise<Metadata> {
   const locale = await getLocale();
-  const c = await getCandidateFromCookie();
+  const c = await getCandidateFromSession();
   // the tab, the history and screen readers name the page for what it shows: closed applications are not « Submit my interest »
   const closed = !c?.completed_at && !(await admission(c)).open;
   return { title: closed ? t(locale).closed.title : locale === 'fr' ? 'Soumettre mon intérêt' : 'Submit my interest' };
@@ -20,7 +21,7 @@ export async function generateMetadata(): Promise<Metadata> {
 export default async function InteretPage() {
   const locale = await getLocale();
   // a dossier left « done » without its end date is finished first, so she lands on her space and the closing date does not apply to her
-  const stored = await getCandidateFromCookie();
+  const stored = await getCandidateFromSession();
   const c = stored ? await healStuck(stored) : undefined;
   if (c?.completed_at) redirect('/plan');
   const gate = await admission(c);

@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from 'next/server';
-import { getCandidateFromCookie } from '@/lib/locale';
+import { getCandidateFromSession } from '@/lib/session-cookies';
 import { addPhoto, deletePhoto, photosOf } from '@/lib/photos';
 import { touchCandidate } from '@/lib/data';
 import { storageMode } from '@/lib/storage';
@@ -11,7 +11,7 @@ const list = async (id: number) => (await photosOf(id)).map((p) => ({ id: p.id, 
 // Local-dev upload path (multipart through the server). On Vercel/Supabase photos go browser → Storage
 // directly (see ./sign and ./commit) because function request bodies are capped at ~4.5 MB.
 export async function POST(req: NextRequest) {
-  const c = await getCandidateFromCookie();
+  const c = await getCandidateFromSession();
   if (!c) return NextResponse.json({ error: 'no_session' }, { status: 401 });
   if (storageMode() === 'supabase') return NextResponse.json({ error: 'use_direct_upload' }, { status: 400 });
   const form = await req.formData().catch(() => null);
@@ -26,7 +26,7 @@ export async function POST(req: NextRequest) {
 }
 
 export async function DELETE(req: NextRequest) {
-  const c = await getCandidateFromCookie();
+  const c = await getCandidateFromSession();
   if (!c) return NextResponse.json({ error: 'no_session' }, { status: 401 });
   const id = Number(req.nextUrl.searchParams.get('id'));
   if (Number.isInteger(id)) await deletePhoto(c.id, id);

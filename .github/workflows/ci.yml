@@ -89,10 +89,11 @@ jobs:
       - name: Open an event for the smoke test (the dates of the seed pass; the form only offers events still ahead, up to a week before their call closes)
         run: docker run --rm --network host postgres:16 psql "postgresql://shespeaks:shespeaks@localhost:5432/shespeaks" -c "update devfest_events set event_date = to_char(current_date + 60, 'YYYY-MM-DD'), cfp_close_date = to_char(current_date + 30, 'YYYY-MM-DD') where city = 'douala'"
 
-      - name: Smoke test (the four diagnostic branches, photo rules, coach space, resume link)
+      - name: Smoke test (the four diagnostic branches, photo rules, coach space, sign-in by code)
         run: node scripts/smoke.mjs
         env:
           SESSION_SECRET: ci-session-secret-0123456789abcdef
+          DATABASE_URL: postgresql://shespeaks:shespeaks@localhost:5432/shespeaks
 
       - name: Reminder endpoint is protected
         run: |
@@ -144,6 +145,6 @@ jobs:
         run: docker run --rm --network host postgres:16 psql "postgresql://shespeaks:shespeaks@localhost:5432/shespeaks" -c "update devfest_events set event_date = to_char(current_date + 60, 'YYYY-MM-DD'), cfp_close_date = to_char(current_date + 30, 'YYYY-MM-DD') where city = 'douala'"
       - name: Smoke test against the container
         run: node scripts/smoke.mjs
-        env: { SESSION_SECRET: ci-session-secret-0123456789abcdef }
+        env: { SESSION_SECRET: ci-session-secret-0123456789abcdef, DATABASE_URL: 'postgresql://shespeaks:shespeaks@localhost:5432/shespeaks' }
       - if: always()
         run: docker logs app || true
