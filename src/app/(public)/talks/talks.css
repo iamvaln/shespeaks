@@ -20,6 +20,12 @@
 .tk-h3 { margin: 10px 0 6px; font-size: 18px; font-weight: 800; color: var(--lp-navy); }
 .tk-text { margin: 0; font-size: 16px; line-height: 1.65; color: var(--lp-navy); white-space: pre-line; }
 .tk-quote { margin: 0; padding: 4px 0 4px 18px; border-left: 4px solid var(--lp-orange); }
+.tk-pull { margin: 6px 0; }
+.tk-pull p { margin: 0; font-size: 24px; line-height: 1.4; font-weight: 700; color: var(--lp-navy); text-wrap: pretty; }
+.tk-pull p::before { content: '«\202F'; color: var(--lp-orange); }
+.tk-pull p::after { content: '\202F»'; color: var(--lp-orange); }
+.tk-pull p:lang(en)::before { content: '“'; }
+.tk-pull p:lang(en)::after { content: '”'; }
 .tk-gallery { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 10px; }
 .tk-gallery button { display: block; width: 100%; padding: 0; border: 0; border-radius: 12px; overflow: hidden; cursor: zoom-in; background: var(--lp-band); }
 .tk-gallery img { display: block; width: 100%; aspect-ratio: 4 / 3; object-fit: cover; }
@@ -31,4 +37,5 @@
 @media (max-width: 640px) {
   .tk-talk-head { flex-direction: column; align-items: flex-start; }
   .tk-talk-head img { width: 112px; height: 112px; }
+  .tk-pull p { font-size: 20px; }
 }
