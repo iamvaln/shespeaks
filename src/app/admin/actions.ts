@@ -116,6 +116,7 @@ export async function changeCandidateEmailAction(f: FormData) {
   const tab = str(f, 'tab');
   const r = await changeCandidateEmail(id, str(f, 'email'));
   if (!r.ok) return back(cpath(id, tab), r.msg, true);
+  if (!r.changed) return back(cpath(id, tab), 'Adresse inchangée.');
   revalidatePath(`/admin/candidates/${id}`);
   return back(cpath(id, tab), 'Email enregistré : il devra être vérifié de nouveau');
 }

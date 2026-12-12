@@ -43,7 +43,7 @@ const row = async (id) => (await raw`select email, email_verified_at from candid
 test('a corrected address is stored normalised, must be verified again, and ends her sessions', { skip }, async () => {
   const { id, key } = await dossier();
   assert.ok(await sessions.readSession(key));
-  assert.deepEqual(await data.changeCandidateEmail(id, '  Awa.New@Example.org '), { ok: true });
+  assert.deepEqual(await data.changeCandidateEmail(id, '  Awa.New@Example.org '), { ok: true, changed: true });
   const r = await row(id);
   assert.equal(r.email, 'awa.new@example.org');
   assert.equal(r.email_verified_at, null);
@@ -68,7 +68,7 @@ test('a malformed address is refused and nothing changes', { skip }, async () =>
 test('the same address (case and spaces aside) is a no-op: still verified, session kept', { skip }, async () => {
   const { id, key } = await dossier();
   const before = await row(id);
-  assert.deepEqual(await data.changeCandidateEmail(id, ' AWA@example.org '), { ok: true });
+  assert.deepEqual(await data.changeCandidateEmail(id, ' AWA@example.org '), { ok: true, changed: false });
   const after = await row(id);
   assert.equal(after.email, 'awa@example.org');
   assert.deepEqual(after.email_verified_at, before.email_verified_at);
@@ -77,8 +77,24 @@ test('the same address (case and spaces aside) is a no-op: still verified, sessi
 
 test('only that dossier changes when two share an address', { skip }, async () => {
   const a = await dossier('shared@example.org'); const b = await dossier('shared@example.org');
-  assert.deepEqual(await data.changeCandidateEmail(a.id, 'other@example.org'), { ok: true });
+  assert.deepEqual(await data.changeCandidateEmail(a.id, 'other@example.org'), { ok: true, changed: true });
   assert.equal((await row(b.id)).email, 'shared@example.org');
   assert.ok((await row(b.id)).email_verified_at);
   assert.ok(await sessions.readSession(b.key));
+});
+
+test('the P4 answer follows, so a later profile save keeps the corrected address and sends no code', { skip }, async () => {
+  const diag = await import('../../src/lib/diagnostic.ts');
+  await raw`insert into devfest_events (city, name, event_date) values ('douala', 'Douala', (now() + interval '60 days')::date)`;
+  const { id } = await dossier('old@example.org');
+  await data.setAnswers(id, { P1: 'Awa Test', P2: 'douala', P3: '+237 612 345 678', P4: 'old@example.org', P6: 'étudiante', P7: '1-3' });
+  await raw`update candidates set status='en_cours' where id = ${id}`;
+  await data.changeCandidateEmail(id, 'new@example.org');
+  assert.equal((await data.getAnswers(id)).P4, 'new@example.org');
+  const key = await sessions.createSession({ subject: 'candidate', candidateId: id }, { mailboxProven: true });
+  const r = await diag.submitScreen(await data.getCandidate(id), 'profile', { ...(await data.getAnswers(id)) }, 'fr', '198.51.100.201');
+  assert.equal(r.fatal, undefined, JSON.stringify(r));
+  assert.equal(r.ok, true, JSON.stringify(r));
+  assert.equal((await row(id)).email, 'new@example.org');
+  assert.ok(key);
 });
