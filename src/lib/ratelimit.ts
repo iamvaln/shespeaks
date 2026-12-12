@@ -14,11 +14,13 @@ export interface RateResult { ok: boolean; retryAfterSec: number }
 export const rateKey = (value: string): string => crypto.createHmac('sha256', secret()).update(`rate:${value}`).digest('hex').slice(0, 32);
 
 /**
- * Client IP as set by the platform. Vercel sets x-real-ip (and overwrites x-forwarded-for) so a visitor cannot choose it;
- * on a host that does not set x-real-ip we fall back to the first x-forwarded-for hop.
+ * Client IP as the proxy saw it. Traefik (production) appends the address that connected to it as the LAST x-forwarded-for
+ * entry; anything before that entry was sent by the client, so only the last one is trusted. Without x-forwarded-for we
+ * fall back to x-real-ip, then to 'unknown'.
  */
 export function requestIp(h: Headers): string {
-  return h.get('x-real-ip')?.trim() || h.get('x-forwarded-for')?.split(',')[0]?.trim() || 'unknown';
+  const last = h.get('x-forwarded-for')?.split(',').pop()?.trim();
+  return last || h.get('x-real-ip')?.trim() || 'unknown';
 }
 
 /**

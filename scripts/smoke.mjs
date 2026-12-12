@@ -7,7 +7,7 @@ let failures = 0;
 const ok = (cond, msg) => { console.log(`${cond ? 'PASS' : 'FAIL'}  ${msg}`); if (!cond) failures++; };
 
 // Starting the form is limited per address and per mailbox, counted in the database: every client of this run gets its own
-// address (x-real-ip is what Vercel sets) and its own mailbox, so re-running the test never meets the limits of the last run.
+// address (sent as x-forwarded-for: the proxy appends it, so it is the client address the limits see) and its own mailbox, so re-running the test never meets the limits of the last run.
 const RUN = crypto.randomBytes(3).toString('hex');
 const randomIp = () => `198.51.${crypto.randomInt(0, 256)}.${crypto.randomInt(1, 255)}`;
 
@@ -15,7 +15,7 @@ class Client {
   jar = {};
   ip = randomIp();
   async post(path, body) {
-    const r = await fetch(BASE + path, { method: 'POST', headers: { 'content-type': 'application/json', cookie: this.cookie(), 'x-real-ip': this.ip }, body: JSON.stringify(body), redirect: 'manual' });
+    const r = await fetch(BASE + path, { method: 'POST', headers: { 'content-type': 'application/json', cookie: this.cookie(), 'x-forwarded-for': this.ip }, body: JSON.stringify(body), redirect: 'manual' });
     this.store(r);
     return { status: r.status, json: await r.json().catch(() => null), retryAfter: r.headers.get('retry-after') };
   }
@@ -230,19 +230,19 @@ else {
 // coach login: public through the footer link, so the form and the link check must really be rate limited
 {
   const unescape = (v) => v.replace(/&quot;/g, '"').replace(/&#x27;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
-  // a random client IP per run (x-real-ip is what Vercel sets): re-running within 10 minutes must not share a counter
+  // a random client IP per run (sent as x-forwarded-for: the proxy appends it, so it is the client address the limits see): re-running within 10 minutes must not share a counter
   const fakeIp = () => `198.51.100.${1 + Math.floor(Math.random() * 250)}`;
   const hiddenFields = (html) => [...html.matchAll(/<input[^>]*type="hidden"[^>]*>/g)].map((m) => [unescape(m[0].match(/name="([^"]*)"/)?.[1] ?? ''), unescape(m[0].match(/value="([^"]*)"/)?.[1] ?? '')]).filter(([n]) => n);
   const formPost = async (path, fields, ip) => {
     const fd = new FormData();
     for (const [n, v] of fields) fd.append(n, v);
-    const r = await fetch(BASE + path, { method: 'POST', body: fd, headers: { 'x-real-ip': ip }, redirect: 'manual' });
+    const r = await fetch(BASE + path, { method: 'POST', body: fd, headers: { 'x-forwarded-for': ip }, redirect: 'manual' });
     return { status: r.status, location: r.headers.get('location') ?? '', text: await r.text() };
   };
 
   const ip = fakeIp();
   const email = `nobody-${Date.now()}@example.com`;
-  const login = hiddenFields(await (await fetch(BASE + '/admin/login', { headers: { 'x-real-ip': ip } })).text());
+  const login = hiddenFields(await (await fetch(BASE + '/admin/login', { headers: { 'x-forwarded-for': ip } })).text());
   ok(login.length > 0, 'coach login: the form is a server action (hidden action fields found)');
   let neutral = 0;
   for (let i = 1; i <= 5; i++) neutral += /lien de connexion vient de lui être envoyé/.test((await formPost('/admin/login', [...login, ['email', email]], ip)).text) ? 1 : 0;
@@ -251,7 +251,7 @@ else {
   ok(/Trop de demandes de lien/.test(sixth.text) && !/vient de lui être envoyé/.test(sixth.text), 'coach login: the 6th request for the same address is refused');
 
   const ip2 = fakeIp();
-  const verify = hiddenFields(await (await fetch(BASE + '/admin/verify?token=x', { headers: { 'x-real-ip': ip2 } })).text());
+  const verify = hiddenFields(await (await fetch(BASE + '/admin/verify?token=x', { headers: { 'x-forwarded-for': ip2 } })).text());
   let expired = 0;
   for (let i = 1; i <= 20; i++) expired += (await formPost('/admin/verify', [...verify, ['token', 'x']], ip2)).location.includes('expired=1') ? 1 : 0;
   ok(expired === 20, 'login link: 20 invalid attempts are answered "expired"');
@@ -268,7 +268,7 @@ else {
     const again = await new Client().save('profile', profile('Limite Email', { P4: email }));
     ok(again.status === 409 && again.json?.fatal === 'resume_needed' && again.json?.canStartNew === false, `one journey per address: starting again with ${email} offers to resume (409 resume_needed)`);
   }
-  const wrongCode = await fetch(BASE + '/api/acces/code', { method: 'POST', headers: { 'content-type': 'application/json', 'x-real-ip': randomIp() }, body: JSON.stringify({ email: `${base}@example.com`, code: '000000' }) });
+  const wrongCode = await fetch(BASE + '/api/acces/code', { method: 'POST', headers: { 'content-type': 'application/json', 'x-forwarded-for': randomIp() }, body: JSON.stringify({ email: `${base}@example.com`, code: '000000' }) });
   ok(wrongCode.status === 400 && !(wrongCode.headers.getSetCookie?.() ?? []).length, 'resume code: a wrong code opens nothing (400, no cookie)');
   const other = await new Client().save('profile', profile('Limite Autre'));
   ok(other.json?.ok === true, 'creation limit: another mailbox is not affected');
@@ -332,7 +332,7 @@ else {
 {
   const r = await fetch(BASE + '/plan', { redirect: 'manual' });
   ok(r.status === 307 && (r.headers.get('location') ?? '').endsWith('/acces'), 'access: /plan without a session goes to /acces');
-  const a = await fetch(BASE + '/api/acces', { method: 'POST', headers: { 'content-type': 'application/json', 'x-real-ip': randomIp() }, body: JSON.stringify({ email: `nobody-${RUN}@example.org` }) });
+  const a = await fetch(BASE + '/api/acces', { method: 'POST', headers: { 'content-type': 'application/json', 'x-forwarded-for': randomIp() }, body: JSON.stringify({ email: `nobody-${RUN}@example.org` }) });
   ok(a.status === 200 && (await a.json()).ok === true, 'access: an unknown address gets the same answer');
   ok((await fetch(BASE + '/acces')).status === 200, 'access: the page answers');
 }

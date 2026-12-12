@@ -107,8 +107,8 @@ test('keys are opaque and the client IP comes from the platform headers', { skip
   const stored = await raw`select key from rate_limit_hits where bucket in ('login:ip','login:email','verify:ip')`;
   assert.ok(stored.length >= 3);
   for (const r of stored) assert.ok(!/203\.0\.113|example\.com/.test(r.key), 'no raw IP or email stored');
-  assert.equal(rl.requestIp(new Headers({ 'x-real-ip': '1.1.1.1', 'x-forwarded-for': '9.9.9.9, 2.2.2.2' })), '1.1.1.1');
-  assert.equal(rl.requestIp(new Headers({ 'x-forwarded-for': '9.9.9.9, 2.2.2.2' })), '9.9.9.9');
+  assert.equal(rl.requestIp(new Headers({ 'x-real-ip': '1.1.1.1', 'x-forwarded-for': '9.9.9.9, 2.2.2.2' })), '2.2.2.2');
+  assert.equal(rl.requestIp(new Headers({ 'x-forwarded-for': '9.9.9.9, 2.2.2.2' })), '2.2.2.2');
   assert.equal(rl.requestIp(new Headers()), 'unknown');
 });
 
