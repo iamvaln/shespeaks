@@ -17,16 +17,20 @@ export interface Talk {
   tagline_fr: string | null; tagline_en: string | null;
   summary_fr: string | null; summary_en: string | null;
   testimonial_fr: string | null; testimonial_en: string | null;
+  quote_fr: string | null; quote_en: string | null;
 }
 export type TalkFields = {
   published: boolean; public_name: string;
   tagline_fr: string; tagline_en: string; summary_fr: string; summary_en: string; testimonial_fr: string; testimonial_en: string;
+  quote_fr: string; quote_en: string;
 };
 export type PublicTalk = {
   id: number; slug: string; name: string; tagline: string | null; title: string; summary: string | null; testimonial: string | null;
+  /** One or two sentences of her testimonial, for the home page. */
+  quote: string | null;
   event: { id: number; name: string; date: string | null }; portraitId: number | null; photoIds: number[];
   /** The language each text is shown in (the other one when the asked one is empty), for the `lang` attribute. */
-  lang: { title: Locale | null; tagline: Locale | null; summary: Locale | null; testimonial: Locale | null };
+  lang: { title: Locale | null; tagline: Locale | null; summary: Locale | null; testimonial: Locale | null; quote: Locale | null };
 };
 
 /** A talk row `t`, its candidate `c` and its event `e` (joined): public only when published, at « Jour J ». The join keeps the event rule. */
@@ -48,6 +52,9 @@ export async function loadFigures(): Promise<Figures | null> {
 }
 
 export const NOT_ON_STAGE = 'Le bloc « Sur le site » s’ouvre quand elle est à « Jour J ».';
+/** Longest home quote: one or two sentences, a few lines on a card. */
+export const QUOTE_MAX = 240;
+
 export const NO_EVENT = 'Son événement n’est pas dans le calendrier : ajoute-le dans Événements pour pouvoir publier son talk.';
 
 /** Whether « Sur le site » has something saved for her (the tab then stays, even off « Jour J »). */
@@ -91,16 +98,18 @@ export async function saveTalk(candidateId: number, f: TalkFields): Promise<{ ok
   if (refusal || !event) return { ok: false, msg: refusal ?? NO_EVENT };
   const name = f.public_name.trim();
   if (f.published && !name) return { ok: false, msg: 'Indique son nom public avant de publier.' };
+  if ([f.quote_fr, f.quote_en].some((q) => q.trim().length > QUOTE_MAX)) return { ok: false, msg: `Citation pour l’accueil : ${QUOTE_MAX} caractères au maximum, une ou deux phrases.` };
   const t = (v: string) => v.trim() || null;
   const talkId = await insert(
-    `INSERT INTO talks (candidate_id, event_id, published, published_at, public_name, tagline_fr, tagline_en, summary_fr, summary_en, testimonial_fr, testimonial_en)
-     VALUES (?, ?, ?, CASE WHEN ?::int = 1 THEN ${NOW} END, ?, ?, ?, ?, ?, ?, ?)
+    `INSERT INTO talks (candidate_id, event_id, published, published_at, public_name, tagline_fr, tagline_en, summary_fr, summary_en, testimonial_fr, testimonial_en, quote_fr, quote_en)
+     VALUES (?, ?, ?, CASE WHEN ?::int = 1 THEN ${NOW} END, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT (candidate_id, event_id) DO UPDATE SET published = excluded.published,
        published_at = COALESCE(talks.published_at, excluded.published_at), public_name = excluded.public_name,
        tagline_fr = excluded.tagline_fr, tagline_en = excluded.tagline_en, summary_fr = excluded.summary_fr, summary_en = excluded.summary_en,
-       testimonial_fr = excluded.testimonial_fr, testimonial_en = excluded.testimonial_en, updated_at = ${NOW}`,
+       testimonial_fr = excluded.testimonial_fr, testimonial_en = excluded.testimonial_en,
+       quote_fr = excluded.quote_fr, quote_en = excluded.quote_en, updated_at = ${NOW}`,
     candidateId, event.id, f.published ? 1 : 0, f.published ? 1 : 0, name || null,
-    t(f.tagline_fr), t(f.tagline_en), t(f.summary_fr), t(f.summary_en), t(f.testimonial_fr), t(f.testimonial_en),
+    t(f.tagline_fr), t(f.tagline_en), t(f.summary_fr), t(f.summary_en), t(f.testimonial_fr), t(f.testimonial_en), t(f.quote_fr), t(f.quote_en),
   );
   return { ok: true, talkId };
 }
@@ -134,6 +143,7 @@ async function loadPublic(locale: Locale, onlyId?: number): Promise<PublicTalk[]
       title: r.subject_title?.trim() || '',
       summary: pickLang(r.summary_fr, r.summary_en, locale),
       testimonial: pickLang(r.testimonial_fr, r.testimonial_en, locale),
+      quote: pickLang(r.quote_fr, r.quote_en, locale),
       event: { id: r.event_id, name: eventName({ title: r.ev_title, name: r.ev_name }), date: r.ev_date },
       portraitId: own.find((p) => p.is_portrait)?.id ?? gallery[0] ?? null,
       photoIds: gallery,
@@ -142,6 +152,7 @@ async function loadPublic(locale: Locale, onlyId?: number): Promise<PublicTalk[]
         tagline: langOf(r.tagline_fr, r.tagline_en, locale),
         summary: langOf(r.summary_fr, r.summary_en, locale),
         testimonial: langOf(r.testimonial_fr, r.testimonial_en, locale),
+        quote: langOf(r.quote_fr, r.quote_en, locale),
       },
     };
   });
@@ -152,7 +163,7 @@ export const publicTalks = (locale: Locale) => loadPublic(locale);
 export async function publicTalk(id: number, locale: Locale): Promise<PublicTalk | null> {
   return (await loadPublic(locale, id))[0] ?? null;
 }
-/** The home page's testimonials: the most recent public talks that have one. */
+/** The home page's testimonials: the most recent public talks that have a quote (the full testimonial stays on the talk page). */
 export async function homeTestimonials(locale: Locale, limit = 3): Promise<PublicTalk[]> {
-  return (await publicTalks(locale)).filter((t) => t.testimonial).slice(0, limit);
+  return (await publicTalks(locale)).filter((t) => t.quote).slice(0, limit);
 }

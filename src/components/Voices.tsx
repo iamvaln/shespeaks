@@ -1,4 +1,5 @@
-// The speakers' testimonials on the home page: the most recent public talks that have one, each card leading to its talk page.
+// The speakers' voices on the home page: a short quote from the testimonial of the most recent public talks, with her portrait, each card
+// leading to her talk page (where the whole testimonial is).
 import Link from 'next/link';
 import type { PublicTalk } from '@/lib/talks';
 import type { Locale } from '@/lib/questions';
@@ -22,10 +23,10 @@ export function Voices({ talks, locale }: { talks: PublicTalk[]; locale: Locale 
           {talks.map((x) => (
             <li key={x.id} className="lp-voice">
               <Link href={`/talks/${x.slug}`} className="lp-voice-link">
-                <blockquote><p lang={x.lang.testimonial ?? undefined}>{x.testimonial}</p></blockquote>
+                <blockquote><p lang={x.lang.quote ?? undefined}>{x.quote}</p></blockquote>
                 <div className="lp-voice-who">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
-                  {x.portraitId ? <img src={`/api/talk-photos/${x.portraitId}`} alt="" width={56} height={56} loading="lazy" decoding="async" /> : <span className="lp-voice-ph" aria-hidden="true" />}
+                  {x.portraitId ? <img src={`/api/talk-photos/${x.portraitId}`} alt="" width={80} height={80} loading="lazy" decoding="async" /> : <span className="lp-voice-ph" aria-hidden="true" />}
                   <span><strong>{x.name}</strong><span lang={x.lang.title ?? undefined}>{x.title}</span><span className="lp-voice-ev">{x.event.name}</span></span>
                 </div>
               </Link>
