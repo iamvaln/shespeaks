@@ -268,3 +268,30 @@ test('migration 0020: events get ask_transmission, off unless a coach turns it o
     await assert.rejects(s`update devfest_events set ask_transmission = null`, (e) => e.code === '23502', 'never null');
   } finally { await s.end(); }
 });
+
+test('migration 0022: sessions, login codes, domain rules and verified emails', { skip }, async () => {
+  const { url } = await freshDb();
+  assert.equal(cli(url, ['migrate']).status, 0);
+  const s = postgres(url, { max: 1, onnotice: () => {} });
+  try {
+    const tables = (await s`select table_name from information_schema.tables where table_schema='public' and table_name in ('sessions','login_codes','email_domain_rules')`).map((r) => r.table_name).sort();
+    assert.deepEqual(tables, ['email_domain_rules', 'login_codes', 'sessions']);
+    const cols = (await s`select table_name from information_schema.columns where table_schema='public' and column_name='email_verified_at'`).map((r) => r.table_name).sort();
+    assert.deepEqual(cols, ['candidates', 'coaches']);
+    const [{ id: c }] = await s`insert into candidates (token) values ('t0022') returning id`;
+    const [{ id: k }] = await s`insert into coaches (email, name) values ('c0022@example.com', 'C') returning id`;
+    const ins = (subject, cand, coach) => s`insert into sessions (token_hash, subject, candidate_id, coach_id, expires_at) values (${crypto.randomBytes(8).toString('hex')}, ${subject}, ${cand}, ${coach}, now() + interval '1 day')`;
+    await ins('candidate', c, null);
+    await ins('coach', null, k);
+    await assert.rejects(ins('candidate', c, k), (e) => e.code === '23514', 'exactly one owner');
+    await assert.rejects(ins('candidate', null, k), (e) => e.code === '23514', 'owner matches subject');
+    await assert.rejects(ins('coach', c, null), (e) => e.code === '23514', 'owner matches subject');
+    await assert.rejects(ins('coach', null, null), (e) => e.code === '23514', 'an owner is required');
+    await s`delete from candidates where id = ${c}`;
+    assert.equal((await s`select count(*)::int as n from sessions`)[0].n, 1, 'sessions go with their candidate');
+    await assert.rejects(s`insert into login_codes (purpose, mailbox, code_hash, expires_at) values ('admin', 'a@b.c', 'h', now())`, (e) => e.code === '23514');
+    await assert.rejects(s`insert into email_domain_rules (domain, kind) values ('x.test', 'maybe')`, (e) => e.code === '23514');
+    await s`insert into email_domain_rules (domain, kind) values ('x.test', 'block')`;
+    await assert.rejects(s`insert into email_domain_rules (domain, kind) values ('x.test', 'allow')`, (e) => e.code === '23505');
+  } finally { await s.end(); }
+});
