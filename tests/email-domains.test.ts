@@ -43,3 +43,9 @@ test('normaliseRuleDomain: lowercase, trim, strips @ and *., refuses malformed i
   assert.equal(n('bücher.example'), 'xn--bcher-kva.example');
   for (const bad of ['', '   ', '@', 'localhost', 'a b.com', 'a@b.com', '-a.com', 'a..com', 'http://a.com']) assert.equal(n(bad), '', bad);
 });
+
+test('a trailing dot does not dodge the disposable list or a block rule', () => {
+  assert.equal(domainOf('x@yopmail.com.'), 'yopmail.com');
+  assert.equal(v('x@yopmail.com.'), 'refused');
+  assert.equal(v('x@sub.example-bad.cm.', [{ domain: 'example-bad.cm', kind: 'block' }]), 'refused');
+});

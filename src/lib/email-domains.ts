@@ -8,9 +8,8 @@ export type DomainRule = { domain: string; kind: 'block' | 'allow' };
 
 /** The domain of an address: lowercase, trimmed, internationalised names converted to ASCII (as contact.ts does). */
 export function domainOf(email: string): string {
-  return domainToASCII((email.trim().split('@').pop() ?? '').trim().toLowerCase());
+  return domainToASCII((email.trim().split('@').pop() ?? '').trim().toLowerCase()).replace(/\.+$/, '');
 }
-
 
 /** « @Exemple.org », « *.exemple.org » → « exemple.org » (ASCII); empty when it is not a domain name. */
 export function normaliseRuleDomain(raw: string): string {
