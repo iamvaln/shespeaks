@@ -6,7 +6,7 @@ import { inviteCoach, requestLogin, requireCoach, signInCoach } from '@/lib/auth
 import { closeCoachSession, openCoachSession } from '@/lib/session-cookies';
 import { revokeCoachSessions } from '@/lib/sessions';
 import { all, get, insert, run, setSetting, STATUSES, tx, type SettingKey } from '@/lib/db';
-import { getCandidate, getRefs, getTracks, markUpdated, setStatus, type Candidate, type Coach } from '@/lib/data';
+import { changeCandidateEmail, getCandidate, getRefs, getTracks, markUpdated, setStatus, type Candidate, type Coach } from '@/lib/data';
 import { healStuck, regenerateTracks } from '@/lib/diagnostic';
 import { suggestTracksFor } from '@/lib/ai-tracks';
 import { improveSubjectFor } from '@/lib/ai-subject-store';
@@ -107,6 +107,17 @@ export async function followUpAction(f: FormData) {
   revalidatePath('/admin', 'layout'); // the menu counts the interests to process
   if (refused) return back(cpath(id, tab), changed.coach || changed.date ? `${refused} Le reste est enregistré.` : refused, true);
   return back(cpath(id, tab), 'Suivi enregistré');
+}
+
+/** « Corriger son email »: the new address has to be verified again (she asks for a code on /acces). */
+export async function changeCandidateEmailAction(f: FormData) {
+  await requireCoach();
+  const id = num(f, 'id');
+  const tab = str(f, 'tab');
+  const r = await changeCandidateEmail(id, str(f, 'email'));
+  if (!r.ok) return back(cpath(id, tab), r.msg, true);
+  revalidatePath(`/admin/candidates/${id}`);
+  return back(cpath(id, tab), 'Email enregistré : il devra être vérifié de nouveau');
 }
 
 export async function addNoteAction(f: FormData) {

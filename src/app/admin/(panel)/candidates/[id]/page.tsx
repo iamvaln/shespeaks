@@ -43,7 +43,7 @@ import { getSetting } from '@/lib/db';
 import { CHOOSE_AFTER_HER, journeyOf, listProposals, lockOf, LOCK_MESSAGE, needsChoice, NEEDS_CHOICE } from '@/lib/proposals';
 import { ideaLines, journeyState, STATUS_OF_STEP, TRACKS_CLOSED_MESSAGE, tracksClosed, WAITING_SR, type ChoicePayload, type PhotoPayload, type Proposal, type SubjectPayload } from '@/lib/journey';
 import {
-  addNoteAction, admitLateAction, deleteCandidateAction, followUpAction, improveSubjectAction, markHandledAction, messageAction, remindNowAction, reopenExchangesAction, reopenExchangesRedirectAction, requestPhotoAction, saveSubjectAction, selectPhotoAction,
+  addNoteAction, admitLateAction, deleteCandidateAction, changeCandidateEmailAction, followUpAction, improveSubjectAction, markHandledAction, messageAction, remindNowAction, reopenExchangesAction, reopenExchangesRedirectAction, requestPhotoAction, saveSubjectAction, selectPhotoAction,
   sendChoiceAction, sendSubjectAction, suggestTracksAction, trackAction, validatePhotoAction,
 } from '../../../actions';
 
@@ -679,7 +679,7 @@ export default async function Fiche({ params, searchParams }: { params: Promise<
           <Fold id="h-contact" title="Contact">
             <dl className="a-dl">
               <dt>WhatsApp</dt><dd>{wa ? <a href={`https://wa.me/${wa}`} target="_blank" rel="noopener noreferrer">{c.whatsapp}</a> : '—'}</dd>
-              <dt>Email</dt><dd>{c.email ? <a href={`mailto:${c.email}`}>{c.email}</a> : '—'}</dd>
+              <dt>Email</dt><dd>{c.email ? <a href={`mailto:${c.email}`}>{c.email}</a> : '—'}{c.email && <><br /><span className="a-sub">{c.email_verified_at ? `Email vérifié le ${fmtDate(c.email_verified_at, 'fr')}` : 'Email non vérifié'}</span></>}</dd>
               <dt>Rôle</dt><dd>{c.role || '—'}</dd>
               <dt>Ancienneté</dt><dd>{fmtVal(question('profile', 'P7'), a['P7'])}</dd>
               <dt>Langue du talk</dt><dd>{fmtVal(question('diag2', 'P5'), a['P5'])}</dd>
@@ -702,6 +702,13 @@ export default async function Fiche({ params, searchParams }: { params: Promise<
               <label className="a-label">Coach assignée {coach && !coach.active ? '(accès désactivé)' : ''}<select className="a-select-f" name="coach_id" defaultValue={c.coach_id ?? ''}><option value="">— aucune —</option>{coaches.map((x) => <option key={x.id} value={x.id}>{x.name}{x.id === me.id ? ' (toi)' : ''}</option>)}</select></label>
               <label className="a-label">Prochain point<input className="a-input" type="date" name="next_point_date" defaultValue={c.next_point_date ?? ''} /></label>
               <button className="a-btn">Enregistrer le suivi</button>
+            </form>
+            <form action={changeCandidateEmailAction} className="a-stack" style={{ marginTop: 16 }}>
+              <input type="hidden" name="id" value={id} /><input type="hidden" name="tab" value={tab === 'sujet' ? '' : tab} />
+              <label className="a-label" htmlFor="suivi-email">Corriger son email</label>
+              <input id="suivi-email" className="a-input" type="email" name="email" required autoComplete="off" defaultValue={c.email ?? ''} aria-describedby="suivi-email-hint" />
+              <span id="suivi-email-hint" className="a-sub" style={{ whiteSpace: 'normal', fontWeight: 400 }}>La nouvelle adresse devra être vérifiée de nouveau : elle demandera un code sur la page de connexion. Ses connexions en cours se ferment.</span>
+              <button className="a-btn">Corriger l’email</button>
             </form>
           </Fold>
 

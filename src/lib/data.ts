@@ -1,7 +1,10 @@
 // Data access for candidates, answers, tracks, subjects, events, refs.
 import crypto from 'node:crypto';
-import { all, get, getSetting, insert, run } from './db.ts';
-import { DEFAULT_ANGLES, DEFAULT_DOMAINS, OTHER_EVENT, type Answers, type Answer, type Option, type Refs, type Locale, type Branch } from './questions.ts';
+import { all, get, getSetting, insert, run, tx } from './db.ts';
+import { revokeCandidateSessions } from './sessions.ts';
+import { emailDomainAllowed } from './email-domains.ts';
+import { DICT } from './i18n.ts';
+import { DEFAULT_ANGLES, DEFAULT_DOMAINS, OTHER_EVENT, isEmail, type Answers, type Answer, type Option, type Refs, type Locale, type Branch } from './questions.ts';
 import { norm } from './text.ts';
 import { openEvents } from './calendar.ts';
 import { todayIso } from './dates.ts';
@@ -183,6 +186,24 @@ export async function claimReminder(id: number, sent: number): Promise<boolean> 
     sent + 1, id, sent,
   );
   return n > 0;
+}
+
+/**
+ * An admin fixes a dossier's address (bounce, typo). Stored as the form stores it (trimmed, lowercase); the new address is not
+ * verified, and her sessions end, in one transaction. Only this dossier changes: several may share an email.
+ */
+export async function changeCandidateEmail(candidateId: number, email: string): Promise<{ ok: true } | { ok: false; msg: string }> {
+  const e = email.trim().toLowerCase();
+  if (!isEmail(e)) return { ok: false, msg: "Cette adresse email n'est pas valide." };
+  const c = await getCandidate(candidateId);
+  if (!c) return { ok: false, msg: 'Candidate introuvable.' };
+  if ((c.email ?? '').trim().toLowerCase() === e) return { ok: true };
+  if (!(await emailDomainAllowed(e))) return { ok: false, msg: DICT.fr.wiz.errors.disposable_email };
+  await tx(async () => {
+    await run('UPDATE candidates SET email=?, email_verified_at=NULL WHERE id=?', e, candidateId);
+    await revokeCandidateSessions(candidateId);
+  });
+  return { ok: true };
 }
 
 export async function setStatus(id: number, newStatus: string, author: string) {
