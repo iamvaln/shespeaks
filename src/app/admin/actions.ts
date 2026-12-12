@@ -40,7 +40,7 @@ const back = (path: string, msg?: string, err = false): never => redirect(msg ? 
 export type Reply = { ok: boolean; msg: string };
 /**
  * The fiche's forms post with `_inline` (InlineForm): they get the message back and the page refreshes in place, so the coach stays
- * where she was and keeps what she typed in the other fields. Without it (no JavaScript), the usual redirect with a banner.
+ * where they were and keeps what they typed in the other fields. Without it (no JavaScript), the usual redirect with a banner.
  */
 const reply = (f: FormData, path: string, msg: string, err = false): Reply => {
   if (!f.has('_inline')) back(path, msg, err);
@@ -62,7 +62,7 @@ export async function loginAction(_: unknown, f: FormData): Promise<LoginState> 
   if (r.retryAfterSec) return { sent: false, retryMinutes: retryMinutes(r.retryAfterSec), email };
   return { sent: true, email, ...(process.env.NODE_ENV === 'development' && r.devCode ? { devCode: r.devCode } : {}) };
 }
-/** The code typed on the second step: a session opens and she lands on the dashboard; otherwise the step stays with a message. */
+/** The code typed on the second step: a session opens and the coach lands on the dashboard; otherwise the step stays with a message. */
 export async function verifyCodeAction(_: unknown, f: FormData): Promise<LoginState> {
   const email = str(f, 'email');
   const r = await signInCoach(email, str(f, 'code'), requestIp(await headers()));
@@ -77,12 +77,12 @@ export async function logoutAction() {
 }
 
 // ---- candidate ---------------------------------------------------------------
-// A fiche has tabs (?tab=…); an action sends the coach back to the tab she was on.
+// A fiche has tabs (?tab=…); an action sends the coach back to the tab they were on.
 const TABS = ['reponses', 'pistes', 'notes', 'photos', 'plan', 'site'];
 const cpath = (id: number, tab = '') => `/admin/candidates/${id}${TABS.includes(tab) ? `?tab=${tab}` : ''}`;
 
 /**
- * The « Suivi » card: status, coach and next follow-up date. Only what she changed since the page was loaded (the was_* fields)
+ * The « Suivi » card: status, coach and next follow-up date. Only what the coach changed since the page was loaded (the was_* fields)
  * is saved, so a page left open never overwrites what a colleague did meanwhile; a refused status does not block the rest.
  */
 export async function followUpAction(f: FormData) {
@@ -595,7 +595,7 @@ const TRANSLATE_MESSAGE: Record<string, string> = {
 
 /**
  * « Proposer la traduction »: the source language as typed in the form (saved or not) → the other language, sent back to fill the form.
- * Nothing is saved here: she reads, corrects, then saves.
+ * Nothing is saved here: the coach reads, corrects, then saves.
  */
 export async function translateArticleAction(f: FormData): Promise<{ ok: true; translation: Translation; warnings: string[] } | { ok: false; msg: string }> {
   const coach = await requireCoach();

@@ -44,8 +44,8 @@ after(async () => {
 async function candidate(over = {}) {
   const token = crypto.randomBytes(8).toString('hex');
   const email = over.email ?? token + '@example.org';
-  const [{ id }] = await raw`insert into candidates (token, name, email, status, current_screen, last_activity_at)
-    values (${token}, ${'Test ' + token}, ${email}, 'en_cours', 'c2', now() at time zone 'utc' - interval '3 days') returning id`;
+  const [{ id }] = await raw`insert into candidates (name, email, status, current_screen, last_activity_at)
+    values (${'Test ' + token}, ${email}, 'en_cours', 'c2', now() at time zone 'utc' - interval '3 days') returning id`;
   if (over.completed) await raw`update candidates set completed_at = now() at time zone 'utc', status = 'diagnostic_recu', current_screen = 'done' where id = ${id}`;
   if (over.status) await raw`update candidates set status = ${over.status} where id = ${id}`;
   return id;

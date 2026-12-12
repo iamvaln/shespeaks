@@ -37,7 +37,7 @@ after(async () => {
 });
 
 async function candidate() {
-  const [{ id }] = await raw`insert into candidates (token, name) values (${crypto.randomBytes(8).toString('hex')}, 'Test') returning id`;
+  const [{ id }] = await raw`insert into candidates (name) values ('Test') returning id`;
   return id;
 }
 async function coach(active = 1) {
@@ -162,4 +162,21 @@ test('purgeSessions removes what ended more than 30 days ago', { skip }, async (
   assert.equal(await row(expired), undefined);
   assert.ok(await row(recent));
   assert.ok(await row(live));
+});
+
+test('purgeAccess (the cron) removes login codes older than a day and sessions ended long ago, and keeps the rest', { skip }, async () => {
+  const codes = await import('../../src/lib/login-codes.ts');
+  const cid = await candidate();
+  const expired = await sessions.createSession({ subject: 'candidate', candidateId: cid });
+  const live = await sessions.createSession({ subject: 'candidate', candidateId: cid });
+  await ago(expired, 'expires_at', '31 days');
+  const mk = (box, age) => raw.unsafe(`insert into login_codes (purpose, mailbox, code_hash, expires_at, created_at) values ('candidate', '${box}', 'h', (now() at time zone 'utc') - interval '${age}' + interval '10 minutes', (now() at time zone 'utc') - interval '${age}')`);
+  await mk('purge-old', '2 days');
+  await mk('purge-recent', '1 hour');
+  const r = await codes.purgeAccess();
+  assert.ok(r.sessions >= 1 && r.codes >= 1, JSON.stringify(r));
+  assert.equal(await row(expired), undefined);
+  assert.ok(await row(live));
+  assert.equal((await raw`select count(*)::int as n from login_codes where mailbox = 'purge-old'`)[0].n, 0);
+  assert.equal((await raw`select count(*)::int as n from login_codes where mailbox = 'purge-recent'`)[0].n, 1);
 });

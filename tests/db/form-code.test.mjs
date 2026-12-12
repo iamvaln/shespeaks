@@ -74,7 +74,7 @@ test('the same, after a second submission: the latest answers win and there is o
 
 test('an unfinished dossier is opened and takes the new answers, no second dossier', { skip }, async () => {
   const { box, ip } = fresh();
-  const [old] = await raw`insert into candidates (token, name, email, city, status, current_screen) values (${'t-' + box}, 'Ancien Nom', ${box + '@example.org'}, 'douala', 'en_cours', 'diag2') returning id`;
+  const [old] = await raw`insert into candidates (name, email, city, status, current_screen) values ('Ancien Nom', ${box + '@example.org'}, 'douala', 'en_cours', 'diag2') returning id`;
   const asked = await diag.submitScreen(undefined, 'profile', profile(box, { P1: 'Nouveau Nom' }), 'fr', ip);
   assert.deepEqual(asked, { ok: false, errors: {}, fatal: 'code_needed' }, 'the answer does not say the address is known');
   const done = await diag.completeProfileWithCode(`${box}@example.org`, lastCode(), ip, false);
@@ -86,7 +86,7 @@ test('an unfinished dossier is opened and takes the new answers, no second dossi
 
 test('only finished dossiers: she chooses; a new one is made only when she asks', { skip }, async () => {
   const { box, ip } = fresh();
-  await raw`insert into candidates (token, name, email, city, status, completed_at) values (${'t-' + box}, 'Finie', ${box + '@example.org'}, 'douala', 'termine', now() at time zone 'utc')`;
+  await raw`insert into candidates (name, email, city, status, completed_at) values ('Finie', ${box + '@example.org'}, 'douala', 'termine', now() at time zone 'utc')`;
   const asked = await diag.submitScreen(undefined, 'profile', profile(box, { P2: 'yaounde' }), 'fr', ip);
   assert.deepEqual(asked, { ok: false, errors: {}, fatal: 'code_needed' }, 'no canStartNew before the code: a stranger learns nothing');
   const code = lastCode();
@@ -152,7 +152,7 @@ test('only the profile answers are stored while the code is pending', { skip }, 
 
 test('a correct code on its last try with only finished dossiers opens the latest dossier instead of a dead-end choice', { skip }, async () => {
   const { box, ip } = fresh();
-  const [fin] = await raw`insert into candidates (token, name, email, city, status, completed_at) values (${'t-' + box}, 'Finie', ${box + '@example.org'}, 'douala', 'termine', now() at time zone 'utc') returning id`;
+  const [fin] = await raw`insert into candidates (name, email, city, status, completed_at) values ('Finie', ${box + '@example.org'}, 'douala', 'termine', now() at time zone 'utc') returning id`;
   await diag.submitScreen(undefined, 'profile', profile(box), 'fr', ip);
   const code = lastCode();
   const bad = code === '000000' ? '111111' : '000000';
@@ -163,7 +163,7 @@ test('a correct code on its last try with only finished dossiers opens the lates
 
 test('a sign-in code typed in the form is wrong, costs one try and still works on /acces', { skip }, async () => {
   const { box, ip } = fresh();
-  await raw`insert into candidates (token, name, email, city, status) values (${'t-' + box}, 'Elle', ${box + '@example.org'}, 'douala', 'en_cours')`;
+  await raw`insert into candidates (name, email, city, status) values ('Elle', ${box + '@example.org'}, 'douala', 'en_cours')`;
   const login = await import('../../src/lib/login-codes.ts');
   const code = await login.issueLoginCode({ purpose: 'candidate', email: `${box}@example.org` });
   assert.equal((await diag.completeProfileWithCode(`${box}@example.org`, code, ip, false)).wrong, true);

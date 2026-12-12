@@ -4,7 +4,7 @@ import { LoginForm } from './LoginForm';
 export const dynamic = 'force-dynamic';
 export const metadata = { title: 'Connexion' };
 export default async function LoginPage() {
-  if (await getSessionCoach()) redirect('/admin'); // already signed in (the footer link brings her here)
+  if (await getSessionCoach()) redirect('/admin'); // already signed in (the footer link brings coaches here)
   return (
     <div className="login-wrap">
       <div className="login-card card card-lg stack">

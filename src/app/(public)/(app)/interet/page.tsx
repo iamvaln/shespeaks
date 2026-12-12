@@ -36,7 +36,7 @@ export default async function InteretPage() {
   }
   return (
     <>
-      <Wizard key={c?.token ?? 'new'} init={init} locale={locale} />
+      <Wizard key={c?.id ?? 'new'} init={init} locale={locale} />
       {c && (
         <div className="container narrow" style={{ paddingBottom: 32 }}>
           <form method="post" action="/api/acces/sortir"><button type="submit" className="link-btn small">{t(locale).plan.signOut}</button></form>

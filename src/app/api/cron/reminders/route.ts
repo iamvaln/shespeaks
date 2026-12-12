@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { runReminders } from '@/lib/reminders';
 import { runCalendarReminders } from '@/lib/calendar-reminders';
+import { purgeAccess } from '@/lib/login-codes';
 
 export const dynamic = 'force-dynamic';
 
@@ -23,7 +24,14 @@ async function handle(req: NextRequest) {
     calendar = { error: e instanceof Error ? e.message : String(e) }; // the other pass still runs
   }
   if (dry) return NextResponse.json({ dry: true, skipped: 'runReminders', calendar });
-  return NextResponse.json({ ...(await runReminders()), calendar });
+  let purged: unknown;
+  try {
+    purged = await purgeAccess(); // old login codes and long-ended sessions
+  } catch (e) {
+    console.error('[cron] purge failed', e);
+    purged = { error: e instanceof Error ? e.message : String(e) };
+  }
+  return NextResponse.json({ ...(await runReminders()), calendar, purged });
 }
 export const GET = handle;
 export const POST = handle;

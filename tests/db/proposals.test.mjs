@@ -36,8 +36,8 @@ after(async () => {
 
 async function candidate(branch = 'A') {
   const token = crypto.randomBytes(8).toString('hex');
-  const [{ id }] = await raw`insert into candidates (token, name, email, branch, status, current_screen, completed_at)
-    values (${token}, 'Test', ${token + '@example.org'}, ${branch}, 'diagnostic_recu', 'done', now() at time zone 'utc') returning id`;
+  const [{ id }] = await raw`insert into candidates (name, email, branch, status, current_screen, completed_at)
+    values ('Test', ${token + '@example.org'}, ${branch}, 'diagnostic_recu', 'done', now() at time zone 'utc') returning id`;
   return id;
 }
 async function retained(id, n = 3) {
@@ -167,7 +167,7 @@ test('/acces: one code email for a mailbox with dossiers; same answer for an unk
   const sent = [];
   access.setAccessSender(async (to, loc) => { sent.push({ to, loc }); });
   const box = `box${crypto.randomBytes(3).toString('hex')}`;
-  await raw`insert into candidates (token, name, email, locale) values (${crypto.randomBytes(8).toString('hex')}, 'A', ${box + '@gmail.com'}, 'fr'), (${crypto.randomBytes(8).toString('hex')}, 'A2', ${box + '+x@gmail.com'}, 'fr')`;
+  await raw`insert into candidates (name, email, locale) values ('A', ${box + '@gmail.com'}, 'fr'), ('A2', ${box + '+x@gmail.com'}, 'fr')`;
   assert.deepEqual(await access.requestAccess(`${box}@gmail.com`, '198.51.100.9'), {});
   assert.deepEqual(sent, [{ to: `${box}@gmail.com`, loc: 'fr' }]);
   assert.deepEqual(await access.requestAccess('nobody@example.org', '198.51.100.9'), {});
@@ -384,7 +384,7 @@ test('« Suivi »: a status that is passed is refused (against the database), th
   await raw`update candidates set status = 'non_retenue' where id = ${id}`;
   assert.equal(await S.statusRefusal(id, 'diagnostic_recu'), null, 'taken back to « Intérêt reçu »');
   assert.match(await S.statusRefusal(id, 'retenue'), /seul « Intérêt reçu »/);
-  const unfinished = (await raw`insert into candidates (token, name, branch, status, current_screen) values (${crypto.randomBytes(8).toString('hex')}, 'Pas finie', 'A', 'en_cours', 'p1') returning id`)[0].id;
+  const unfinished = (await raw`insert into candidates (name, branch, status, current_screen) values ('Pas finie', 'A', 'en_cours', 'p1') returning id`)[0].id;
   assert.match(await S.statusRefusal(unfinished, 'diagnostic_recu'), /formulaire n’est pas terminé/);
   assert.equal(await S.statusRefusal(unfinished, 'non_retenue'), null);
   // an unfinished form that was set to « Non retenue » is taken back to « En cours », never to « Intérêt reçu » (the detour would bypass the rule)
@@ -595,7 +595,7 @@ test('the list shows where the exchanges stand for each candidate, as her fiche 
   const fresh = await candidate('A');
   const sent = await candidate('A'); await retained(sent, 2); await P.sendChoice(sent, 1);
   const withSubject = await candidate('C'); await raw`insert into subjects (candidate_id, title, abstract) values (${withSubject}, 'T', 'A')`; await P.sendSubject(withSubject, 1);
-  const unfinished = (await raw`insert into candidates (token, name, branch, status, current_screen) values (${crypto.randomBytes(8).toString('hex')}, 'Pas finie', 'A', 'en_cours', 'p1') returning id`)[0].id;
+  const unfinished = (await raw`insert into candidates (name, branch, status, current_screen) values ('Pas finie', 'A', 'en_cours', 'p1') returning id`)[0].id;
   const submittedByStatus = await candidate('C'); await raw`update candidates set status = 'candidature_soumise' where id = ${submittedByStatus}`;
   const declined = await candidate('A'); await raw`update candidates set status = 'non_retenue' where id = ${declined}`;
   const reopened = await candidate('C'); await raw`update candidates set status = 'candidature_soumise', reopened_at = now() at time zone 'utc' where id = ${reopened}`;

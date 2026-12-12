@@ -1,5 +1,4 @@
 // Data access for candidates, answers, tracks, subjects, events, refs.
-import crypto from 'node:crypto';
 import { all, get, getSetting, insert, run, tx } from './db.ts';
 import { revokeCandidateSessions } from './sessions.ts';
 import { emailDomainAllowed } from './email-domains.ts';
@@ -12,7 +11,6 @@ import type { DevfestEvent } from './roadmap.ts';
 
 export interface Candidate {
   id: number;
-  token: string;
   name: string | null;
   city: string | null;
   city_other: string | null;
@@ -87,8 +85,6 @@ export interface Coach {
   created_at: string;
 }
 
-export const newToken = () => crypto.randomBytes(24).toString('base64url');
-
 // ---- referentials ------------------------------------------------------------
 function parseRef(raw: string, fallback: Option[]): Option[] {
   const out: Option[] = [];
@@ -136,7 +132,7 @@ export async function pickCoachId(): Promise<number | null> {
 }
 
 export async function createCandidate(locale: Locale): Promise<Candidate> {
-  const id = await insert('INSERT INTO candidates (token, locale, coach_id) VALUES (?,?,?)', newToken(), locale, await pickCoachId());
+  const id = await insert('INSERT INTO candidates (locale, coach_id) VALUES (?,?)', locale, await pickCoachId());
   return (await getCandidate(id))!;
 }
 

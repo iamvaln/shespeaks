@@ -4,7 +4,14 @@ import crypto from 'node:crypto';
 import { all, get, run, tx } from './db.ts';
 import { mailboxKey } from './contact.ts';
 import { secret } from './secret.ts';
+import { purgeSessions } from './sessions.ts';
 import { hit, ipBucket, LOGIN_WINDOW_SEC, rateKey, VERIFY_MAX_PER_IP } from './ratelimit.ts';
+
+/** The cron's housekeeping: login codes created more than a day ago (a pending payload holds profile answers) and long-ended sessions. */
+export async function purgeAccess(): Promise<{ sessions: number; codes: number }> {
+  const codes = await run(`DELETE FROM login_codes WHERE created_at < (now() at time zone 'utc') - interval '1 day'`);
+  return { sessions: await purgeSessions(), codes };
+}
 
 export const CODE_TTL_MINUTES = 10;
 export const CODE_MAX_TRIES = 5;

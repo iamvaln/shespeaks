@@ -64,9 +64,9 @@ export async function hit({ bucket, key, max, windowSec }: RateLimit): Promise<R
 
 // ---- policies ---------------------------------------------------------------------------------------------------
 export const LOGIN_WINDOW_SEC = 600;
-export const LOGIN_MAX_PER_IP = 10; // link requests from one address, whatever the email typed
-export const LOGIN_MAX_PER_EMAIL = 5; // link requests for one email, whether or not it belongs to a coach
-export const VERIFY_MAX_PER_IP = 20; // attempts to use a login link from one address
+export const LOGIN_MAX_PER_IP = 10; // code requests from one address, whatever the email typed
+export const LOGIN_MAX_PER_EMAIL = 5; // code requests for one email, whether or not it belongs to a coach
+export const VERIFY_MAX_PER_IP = 20; // attempts to type a login code from one address
 
 /** Applies to every request of the coach login form, existing coach or not, so the answer never reveals who is a coach. */
 export async function checkLoginRate(ip: string, email: string): Promise<RateResult> {
@@ -77,15 +77,12 @@ export async function checkLoginRate(ip: string, email: string): Promise<RateRes
 
 export const ACCESS_MAX_PER_IP = 10;
 export const ACCESS_MAX_PER_EMAIL = 3;
-/** « Retrouver mon espace »: it emails a link, so the address limit protects the inbox and the IP limit stops automation. */
+/** « Retrouver mon espace »: it emails a code, so the address limit protects the inbox and the IP limit stops automation. */
 export async function checkAccessRate(ip: string, email: string): Promise<RateResult> {
   const byIp = await hit({ bucket: 'access:ip', key: rateKey(ipBucket(ip)), max: ACCESS_MAX_PER_IP, windowSec: LOGIN_WINDOW_SEC });
   if (!byIp.ok || !email) return byIp;
   return hit({ bucket: 'access:email', key: rateKey(email), max: ACCESS_MAX_PER_EMAIL, windowSec: LOGIN_WINDOW_SEC });
 }
-
-export const checkVerifyRate = (ip: string): Promise<RateResult> =>
-  hit({ bucket: 'verify:ip', key: rateKey(ipBucket(ip)), max: VERIFY_MAX_PER_IP, windowSec: LOGIN_WINDOW_SEC });
 
 // ---- candidate creation (public interest form) --------------------------------------------------------------------
 // Creating a candidate emails the address typed in the form, so it is an unauthenticated way to make the platform write to

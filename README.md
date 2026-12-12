@@ -86,11 +86,11 @@ The footer links to the coach space (`/admin/login`), which is public, so the lo
 
 | What | Limit |
 |---|---|
-| Login link requests from one IP (whatever the email) | 10 per 10 minutes |
-| Login link requests for one email, **coach or not** | 5 per 10 minutes |
-| Attempts to use a login link, per IP | 20 per 10 minutes |
+| Login code requests from one IP (whatever the email) | 10 per 10 minutes |
+| Login code requests for one email, **coach or not** | 5 per 10 minutes |
+| Attempts to type a login code, per IP | 20 per 10 minutes |
 
-Requests for unknown addresses count exactly like coaches', and the answer is the same neutral message, so the form does not reveal who is a coach. In production the lookup, the one-time token and the email all run after the response, so the request does the same work for every address and timing does not tell them apart. The client IP comes from `x-real-ip` (set by Vercel, which also overwrites `x-forwarded-for`).
+Requests for unknown addresses count exactly like coaches', and the answer is the same neutral message, so the form does not reveal who is a coach. In production the lookup, the one-time code and the email all run after the response, so the request does the same work for every address and timing does not tell them apart. The client IP is the last entry of `x-forwarded-for` (the address that connected to Traefik; earlier entries are client-supplied), falling back to `x-real-ip`, then to `unknown`.
 
 ## Interest form: creation limits
 
@@ -199,11 +199,11 @@ How sending behaves: confirmations/notifications are sent **after** the response
 | **Closing of the form** (J-3, J-1 before the last day to send an interest) | **candidate** with an unfinished form | days left, resume link (`calendar_closing`) |
 | **Exchange to finish** (J-7, J-3, J-1 before the internal date) | **candidate** whose turn it is | what her coach waits for, link to her space (`calendar_exchange`) |
 | **Submission** (J-7, J-3, J-1, the day itself) | **candidate** whose subject is approved and photo validated | the date to submit by, where, link (`calendar_submit`) |
-| Coach login / invitation | coach | one-time link (15 min) |
+| Coach login / invitation | coach | one-time code (10 min) |
 
 Without `RESEND_API_KEY`, emails are only recorded in **Admin → Emails** (nothing is sent), which is handy for local testing. Delay, interval, max count, extra recipients: **Admin → Paramètres**. After the last day to send an interest the unfinished-form reminders stop, except for dossiers the coach admitted.
 
-Reminders are driven by `/api/cron/reminders` (Vercel Cron, or any scheduler: `curl -X POST -H "Authorization: Bearer $CRON_SECRET" $APP_URL/api/cron/reminders`). Runs are idempotent: each candidate is claimed before any email is sent.
+Reminders are driven by `/api/cron/reminders` (Vercel Cron, or any scheduler: `curl -X POST -H "Authorization: Bearer $CRON_SECRET" $APP_URL/api/cron/reminders`). Runs are idempotent: each candidate is claimed before any email is sent. The same run purges login codes older than a day and sessions that ended more than 30 days ago.
 
 ## Notes on spec interpretation
 

@@ -232,7 +232,7 @@ test('0018 creates talks and talk_photos; one talk per candidate and event', { s
   const s = postgres(url, { max: 1, onnotice: () => {} });
   try {
     const [{ id: ev }] = await s`insert into devfest_events (city, name) values ('yaounde', 'Yaoundé') returning id`;
-    const [{ id: c }] = await s`insert into candidates (token) values ('t0018') returning id`;
+    const [{ id: c }] = await s`insert into candidates default values returning id`;
     const [{ id: talk }] = await s`insert into talks (candidate_id, event_id) values (${c}, ${ev}) returning id`;
     await s`insert into talk_photos (talk_id, filename, mime, size, is_portrait) values (${talk}, 'talks/1/a.jpg', 'image/jpeg', 10, 1)`;
     await assert.rejects(s`insert into talks (candidate_id, event_id) values (${c}, ${ev})`, (e) => e.code === '23505');
@@ -278,7 +278,7 @@ test('migration 0022: sessions, login codes, domain rules and verified emails', 
     assert.deepEqual(tables, ['email_domain_rules', 'login_codes', 'sessions']);
     const cols = (await s`select table_name from information_schema.columns where table_schema='public' and column_name='email_verified_at'`).map((r) => r.table_name).sort();
     assert.deepEqual(cols, ['candidates', 'coaches']);
-    const [{ id: c }] = await s`insert into candidates (token) values ('t0022') returning id`;
+    const [{ id: c }] = await s`insert into candidates default values returning id`;
     const [{ id: k }] = await s`insert into coaches (email, name) values ('c0022@example.com', 'C') returning id`;
     const ins = (subject, cand, coach) => s`insert into sessions (token_hash, subject, candidate_id, coach_id, expires_at) values (${crypto.randomBytes(8).toString('hex')}, ${subject}, ${cand}, ${coach}, now() + interval '1 day')`;
     await ins('candidate', c, null);
@@ -293,5 +293,18 @@ test('migration 0022: sessions, login codes, domain rules and verified emails', 
     await assert.rejects(s`insert into email_domain_rules (domain, kind) values ('x.test', 'maybe')`, (e) => e.code === '23514');
     await s`insert into email_domain_rules (domain, kind) values ('x.test', 'block')`;
     await assert.rejects(s`insert into email_domain_rules (domain, kind) values ('x.test', 'allow')`, (e) => e.code === '23505');
+  } finally { await s.end(); }
+});
+
+test('0024: the plaintext keys and the old code tables are gone', { skip }, async () => {
+  const { url } = await freshDb();
+  assert.equal(cli(url, ['migrate']).status, 0);
+  const s = postgres(url, { max: 1, onnotice: () => {} });
+  try {
+    const col = await s`select 1 from information_schema.columns where table_schema='public' and table_name='candidates' and column_name='token'`;
+    assert.equal(col.length, 0, 'candidates.token is dropped');
+    const tabs = await s`select table_name from information_schema.tables where table_schema='public' and table_name in ('login_tokens','resume_codes')`;
+    assert.equal(tabs.length, 0, 'login_tokens and resume_codes are dropped');
+    assert.equal(cli(url, ['migrate']).status, 0, 'rerun is a no-op');
   } finally { await s.end(); }
 });

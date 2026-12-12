@@ -8,14 +8,14 @@ import { checkAccessRate } from './ratelimit.ts';
 import { getCandidate } from './data.ts';
 import type { Locale } from './questions.ts';
 
-export type Journey = { id: number; token: string; email: string; completed_at: string | null; created_at: string; city: string | null; city_other: string | null; locale: Locale };
+export type Journey = { id: number; email: string; completed_at: string | null; created_at: string; city: string | null; city_other: string | null; locale: Locale };
 
 /** The journeys of one mailbox (same rules as everywhere: case, dots and +tags of Gmail…), most recent first. */
 export async function journeysOf(email: string): Promise<Journey[]> {
   const box = mailboxKey(email.trim().toLowerCase());
   if (!box) return [];
   return (await all<Journey>(
-    `SELECT id,token,email,completed_at,created_at,city,city_other,locale FROM candidates WHERE email IS NOT NULL AND name IS NOT NULL ORDER BY created_at DESC LIMIT 2000`))
+    `SELECT id,email,completed_at,created_at,city,city_other,locale FROM candidates WHERE email IS NOT NULL AND name IS NOT NULL ORDER BY created_at DESC LIMIT 2000`))
     .filter((r) => mailboxKey(r.email) === box);
 }
 /** The journey a code opens: the one she has not finished, else the most recent. */

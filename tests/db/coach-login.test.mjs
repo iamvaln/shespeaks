@@ -90,7 +90,7 @@ test('an inactive coach gets no code, and a code issued before deactivation is r
   assert.equal((await raw.unsafe(`select email_verified_at from coaches where id=${id}`))[0].email_verified_at, null);
 });
 
-test('revoking a coach\'s sessions (what deactivation does) signs her out at once', { skip }, async () => {
+test('revoking a coach\'s sessions (what deactivation does) signs them out at once', { skip }, async () => {
   const id = await coach('c4@example.org');
   const a = await sessions.createSession({ subject: 'coach', coachId: id });
   const b = await sessions.createSession({ subject: 'coach', coachId: id });

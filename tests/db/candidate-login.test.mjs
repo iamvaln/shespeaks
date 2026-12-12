@@ -40,7 +40,7 @@ after(async () => {
 
 const IP = '203.0.113.20';
 const dossier = async (email, extra = '') => (await raw.unsafe(
-  `insert into candidates (token, name, email, locale${extra ? ', completed_at' : ''}) values ('${crypto.randomBytes(8).toString('hex')}', 'Awa', '${email}', 'fr'${extra ? `, ${extra}` : ''}) returning id`))[0].id;
+  `insert into candidates (name, email, locale${extra ? ', completed_at' : ''}) values ('Awa', '${email}', 'fr'${extra ? `, ${extra}` : ''}) returning id`))[0].id;
 const finished = "now() at time zone 'utc'";
 
 test('requestAccess sends the code only (no link), for a known address; nothing for an unknown one', { skip }, async () => {

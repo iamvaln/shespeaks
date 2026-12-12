@@ -158,7 +158,7 @@ await run('D', 'Danielle Eto', [
   }
 }
 
-// a coach session, opened the way a coach does: her email on the login page, then the code. The code travels by email, so one of our
+// a coach session, opened the way a coach does: their email on the login page, then the code. The code travels by email, so one of our
 // own is planted on the row the app issued (hash of 123456, the formula of login-codes.ts). Needs SESSION_SECRET and DATABASE_URL.
 const unescapeHtml = (v) => v.replace(/&quot;/g, '"').replace(/&#x27;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
 const hiddenFields = (html) => [...html.matchAll(/<input[^>]*type="hidden"[^>]*>/g)].map((m) => [unescapeHtml(m[0].match(/name="([^"]*)"/)?.[1] ?? ''), unescapeHtml(m[0].match(/value="([^"]*)"/)?.[1] ?? '')]).filter(([n]) => n);

@@ -46,9 +46,8 @@ after(async () => {
 
 /** A candidate with a finished form and a subject. */
 async function candidate({ status = 'jour_j', city = 'yaounde', state = 'retenue', name = 'Test Speaker', title = 'Mon talk', abstract = 'Le résumé.', lang = 'fr' } = {}) {
-  const token = crypto.randomBytes(8).toString('hex');
-  const [{ id }] = await raw`insert into candidates (token, name, city, status, completed_at, talk_language)
-    values (${token}, ${name}, ${city}, ${status}, now() at time zone 'utc', ${lang}) returning id`;
+  const [{ id }] = await raw`insert into candidates (name, city, status, completed_at, talk_language)
+    values (${name}, ${city}, ${status}, now() at time zone 'utc', ${lang}) returning id`;
   await raw`insert into subjects (candidate_id, title, abstract, application_state) values (${id}, ${title}, ${abstract}, ${state})`;
   return id;
 }

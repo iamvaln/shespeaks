@@ -33,9 +33,9 @@ test('0022 backfill: earliest of an answered proposal and a candidate message, n
 
   const s = postgres(url, { max: 1, onnotice: () => {} });
   try {
-    const [{ id: both }] = await s`insert into candidates (token) values ('b1') returning id`;
-    const [{ id: msgOnly }] = await s`insert into candidates (token) values ('b2') returning id`;
-    const [{ id: none }] = await s`insert into candidates (token) values ('b3') returning id`;
+    const [{ id: both }] = await s`insert into candidates default values returning id`;
+    const [{ id: msgOnly }] = await s`insert into candidates default values returning id`;
+    const [{ id: none }] = await s`insert into candidates default values returning id`;
     await s`insert into proposals (candidate_id, kind, payload, answered_at) values (${both}, 'choix', '{}','2026-10-13 05:23:04')`;
     await s`insert into messages (candidate_id, author, body, created_at) values (${both}, 'candidate', 'x', '2026-10-29 06:04:34'), (${msgOnly}, 'candidate', 'y', '2026-11-09 11:43:00'), (${none}, 'coach', 'z', '2026-11-01 08:00:00')`;
     await s`update candidates set email_verified_at = null`;

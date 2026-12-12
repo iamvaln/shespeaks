@@ -91,21 +91,14 @@ test('coach login: 5 requests per email whether or not it is a coach, 10 per IP 
   assert.equal((await rl.checkLoginRate('203.0.113.9', 'nobody@example.com')).ok, false, 'the email limit follows the address across IPs');
 });
 
-test('login link verification: 20 attempts per IP', { skip }, async () => {
-  for (let i = 0; i < 20; i++) assert.equal((await rl.checkVerifyRate('198.51.100.1')).ok, true);
-  assert.equal((await rl.checkVerifyRate('198.51.100.1')).ok, false);
-  assert.equal((await rl.checkVerifyRate('198.51.100.2')).ok, true);
-});
-
 test('keys are opaque and the client IP comes from the platform headers', { skip }, async () => {
   const k = rl.rateKey('203.0.113.7');
   assert.match(k, /^[0-9a-f]{32}$/);
   assert.equal(k, rl.rateKey('203.0.113.7'));
   assert.notEqual(k, rl.rateKey('203.0.113.8'));
   await rl.checkLoginRate('203.0.113.99', 'someone@example.com'); // own rows: this test must also pass when run alone
-  await rl.checkVerifyRate('198.51.100.99');
-  const stored = await raw`select key from rate_limit_hits where bucket in ('login:ip','login:email','verify:ip')`;
-  assert.ok(stored.length >= 3);
+  const stored = await raw`select key from rate_limit_hits where bucket in ('login:ip','login:email')`;
+  assert.ok(stored.length >= 2);
   for (const r of stored) assert.ok(!/203\.0\.113|example\.com/.test(r.key), 'no raw IP or email stored');
   assert.equal(rl.requestIp(new Headers({ 'x-real-ip': '1.1.1.1', 'x-forwarded-for': '9.9.9.9, 2.2.2.2' })), '2.2.2.2');
   assert.equal(rl.requestIp(new Headers({ 'x-forwarded-for': '9.9.9.9, 2.2.2.2' })), '2.2.2.2');

@@ -16,6 +16,8 @@ test('no source file builds a personal link or reads the old token cookie', () =
     assert.ok(!s.includes('/reprendre/${'), `${f}: /reprendre/\${`);
     assert.ok(!s.includes('.token}'), `${f}: .token}`);
     assert.ok(!s.includes('TOKEN_COOKIE'), `${f}: TOKEN_COOKIE`);
+    assert.ok(!s.includes('getCandidateByToken') && !s.includes('newToken'), `${f}: token lookup`);
+    assert.ok(!/candidates\s*\(\s*token|resume_codes|login_tokens/.test(s) || f.endsWith('maillog.ts'), `${f}: dropped column or tables`);
   }
 });
 

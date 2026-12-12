@@ -53,7 +53,7 @@ after(async () => {
 
 /** A published talk of a speaker at « Jour J ». */
 async function talk() {
-  const [{ id: c }] = await raw`insert into candidates (token, name, city, status) values (${crypto.randomBytes(8).toString('hex')}, 'S', 'yaounde', 'jour_j') returning id`;
+  const [{ id: c }] = await raw`insert into candidates (name, city, status) values ('S', 'yaounde', 'jour_j') returning id`;
   const [{ id }] = await raw`insert into talks (candidate_id, event_id, published, public_name) values (${c}, ${ev}, 1, 'S') returning id`;
   return { id, candidate: c };
 }

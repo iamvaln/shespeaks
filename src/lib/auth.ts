@@ -60,7 +60,7 @@ export async function requestLogin(email: string, ip: string): Promise<{ devCode
 
 export type CoachSignIn = { ok: true; coachId: number } | { wrong: true } | { retryAfterSec: number };
 
-/** The code typed for her email. An unknown address, an inactive coach and a wrong code give the same answer. The caller opens the session. */
+/** The code typed for the coach's email. An unknown address, an inactive coach and a wrong code give the same answer. The caller opens the session. */
 export async function signInCoach(email: string, code: string, ip: string): Promise<CoachSignIn> {
   const e = email.trim().toLowerCase().slice(0, 254);
   const v = await verifyLoginCode({ purpose: 'coach', email: e, code, ip });
@@ -71,7 +71,7 @@ export async function signInCoach(email: string, code: string, ip: string): Prom
   return { ok: true, coachId: coach.id };
 }
 
-/** The invitation tells her to sign in with her email: no link, no secret. */
+/** The invitation tells the coach to sign in with her email: no link, no secret. */
 export async function inviteCoach(coach: Coach, invitedBy: string) {
   const m = coachInvite(coach.name, invitedBy, `${appUrl()}/admin/login`);
   return sendMail({ ...m, to: coach.email, kind: 'coach_invite' });
