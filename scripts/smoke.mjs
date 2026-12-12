@@ -323,7 +323,8 @@ else {
   // a random client IP per run (sent as x-forwarded-for: the proxy appends it, so it is the client address the limits see): re-running within 10 minutes must not share a counter
   const fakeIp = () => `198.51.100.${1 + Math.floor(Math.random() * 250)}`;
   const gone = await fetch(BASE + '/admin/verify?token=x', { redirect: 'manual' });
-  ok(gone.status === 404, 'coach login: the old /admin/verify link page is gone (404)');
+  ok(gone.status === 307 && new URL(gone.headers.get('location') ?? '', BASE).pathname === '/admin/login' && !(gone.headers.getSetCookie?.() ?? []).length,
+    `coach login: an old /admin/verify link leads to the sign-in page, setting nothing (${gone.status} ${gone.headers.get('location')})`);
   const page = await (await fetch(BASE + '/admin/login')).text();
   ok(/Recevoir mon code/.test(page) && !/Code reçu par email/.test(page), 'coach login: the first step asks for the email only');
 
