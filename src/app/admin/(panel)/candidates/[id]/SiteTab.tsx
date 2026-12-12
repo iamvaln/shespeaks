@@ -1,7 +1,7 @@
 // « Sur le site »: what the public site shows of her talk (home testimonials, /talks, her talk page). Filled by the coach, with her consent.
 import Link from 'next/link';
 import { getSubject } from '@/lib/data';
-import { newTalkDefaults, QUOTE_MAX, talkForFiche } from '@/lib/talks';
+import { HOME_MAX, newTalkDefaults, onHomeNames, QUOTE_MAX, talkForFiche } from '@/lib/talks';
 import { talkPhotos, MAX_TALK_PHOTOS } from '@/lib/talk-photos';
 import { talkSlug } from '@/lib/proof';
 import { eventName } from '@/lib/data';
@@ -38,6 +38,7 @@ export async function SiteTab({ id }: { id: number }) {
   const d = newTalkDefaults(candidate, subject);
   const v = (x: string | null | undefined, fallback = '') => (talk ? x ?? '' : fallback);
   const photos = talk ? await talkPhotos(talk.id) : null;
+  const onHome = await onHomeNames();
   const name = talk?.public_name ?? d.public_name;
 
   return (
@@ -56,7 +57,9 @@ export async function SiteTab({ id }: { id: number }) {
           <Pair label="Résumé du talk" name="summary" fr={v(talk?.summary_fr, d.summary_fr)} en={v(talk?.summary_en, d.summary_en)} rows />
           <Pair label="Témoignage" name="testimonial" fr={v(talk?.testimonial_fr)} en={v(talk?.testimonial_en)} rows />
           <Pair label="Citation pour l’accueil" name="quote" fr={v(talk?.quote_fr)} en={v(talk?.quote_en)} rows max={QUOTE_MAX}
-            hint={`Une ou deux phrases copiées de son témoignage, sans les reformuler (${QUOTE_MAX} caractères au maximum). Sans citation, son talk n’apparaît pas sur l’accueil, seulement dans Talks et sur sa page.`} />
+            hint={`Une ou deux phrases copiées de son témoignage, sans les reformuler (${QUOTE_MAX} caractères au maximum). Elle s’affiche en haut de sa page, et sur l’accueil si son talk y est.`} />
+          <label className="a-check"><input type="checkbox" name="on_home" value="1" defaultChecked={!!talk?.on_home} />
+            <span><strong>Mettre sur l’accueil</strong><br /><span className="a-sub" style={{ whiteSpace: 'normal' }}>{HOME_MAX} talks au maximum, publiés et avec une citation. Sur l’accueil en ce moment ({onHome.length}/{HOME_MAX}) : {onHome.length ? onHome.join(', ') : 'aucun'}.</span></span></label>
           <div className="a-actions"><EditButton kind="save" className="a-btn">Enregistrer</EditButton><EditCancel /></div>
         </InlineForm>
       </Fold>
