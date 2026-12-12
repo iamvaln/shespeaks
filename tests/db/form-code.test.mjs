@@ -116,7 +116,7 @@ test('a signed-in candidate changes her email: the code goes to the new address,
   assert.deepEqual(r, { ok: false, errors: {}, fatal: 'code_needed' });
   assert.equal(sent.at(-1).to, next);
   assert.equal((await raw`select email, name from candidates where id = ${c.id}`)[0].email, `${box}@example.org`, 'unchanged');
-  const done = await diag.completeProfileWithCode(next, lastCode(), ip, false);
+  const done = await diag.completeProfileWithCode(next, lastCode(), ip, false, c.id);
   assert.equal(done.ok, true, JSON.stringify(done));
   assert.equal(done.candidateId, c.id); assert.equal(done.change, true);
   const [row] = await raw`select email, name, email_verified_at from candidates where id = ${c.id}`;
@@ -170,4 +170,74 @@ test('a sign-in code typed in the form is wrong, costs one try and still works o
   const [row] = await raw`select attempts, used_at from login_codes where mailbox = ${box + '@example.org'} order by id desc limit 1`;
   assert.equal(row.attempts, 1); assert.equal(row.used_at, null);
   assert.equal((await access.signInCandidate(`${box}@example.org`, code, ip)).ok, true);
+});
+
+// ---- the code typed on /acces (a new tab, the form's code step lost) and the change code tied to its session -------------------
+const codeRow = async (box) => (await raw`select attempts, used_at, payload from login_codes where mailbox = ${box + '@example.org'} order by id desc limit 1`)[0];
+
+test('a pending profile code typed on /acces still creates the dossier with her answers, proven', { skip }, async () => {
+  const { box, ip } = fresh();
+  const before = await count('candidates');
+  await diag.submitScreen(undefined, 'profile', profile(box, { P1: 'Awa Onglet', P2: 'yaounde' }), 'fr', ip);
+  const r = await access.signInCandidate(`${box}@example.org`, lastCode(), ip);
+  assert.equal(r.ok, true, JSON.stringify(r));
+  assert.equal(r.next, '/interet'); assert.equal(r.others, 0);
+  const [c] = await raw`select * from candidates where id = ${r.candidateId}`;
+  assert.equal(c.name, 'Awa Onglet'); assert.equal(c.city, 'yaounde'); assert.equal(c.email, `${box}@example.org`); assert.equal(c.current_screen, 'diag1');
+  assert.ok(c.email_verified_at, 'the code proved the address');
+  assert.equal(await count('candidates'), before + 1);
+  assert.equal((await codeRow(box)).used_at !== null, true, 'the code is spent');
+  assert.deepEqual(await diag.completeProfileWithCode(`${box}@example.org`, lastCode(), ip, false), { wrong: true }, 'and works once');
+});
+
+test('the same on /acces with an unfinished dossier: it takes the new answers, no second dossier', { skip }, async () => {
+  const { box, ip } = fresh();
+  const [old] = await raw`insert into candidates (name, email, city, status, current_screen) values ('Ancien Nom', ${box + '@example.org'}, 'douala', 'en_cours', 'diag2') returning id`;
+  await diag.submitScreen(undefined, 'profile', profile(box, { P1: 'Nouveau Nom' }), 'fr', ip);
+  const r = await access.signInCandidate(`${box}@example.org`, lastCode(), ip);
+  assert.deepEqual(r, { ok: true, candidateId: old.id, next: '/interet', others: 0 });
+  const rows = await raw`select name, current_screen from candidates where lower(email) = ${box + '@example.org'}`;
+  assert.deepEqual(rows.map((x) => [x.name, x.current_screen]), [['Nouveau Nom', 'diag2']]);
+});
+
+test('on /acces with only finished dossiers the code opens her latest one, as « Ouvrir mon espace » does', { skip }, async () => {
+  const { box, ip } = fresh();
+  const [fin] = await raw`insert into candidates (name, email, city, status, completed_at) values ('Finie', ${box + '@example.org'}, 'douala', 'termine', now() at time zone 'utc') returning id`;
+  await diag.submitScreen(undefined, 'profile', profile(box, { P2: 'yaounde' }), 'fr', ip);
+  assert.deepEqual(await access.signInCandidate(`${box}@example.org`, lastCode(), ip), { ok: true, candidateId: fin.id, next: '/plan', others: 0 });
+  assert.equal((await raw`select count(*)::int as n from candidates where lower(email) = ${box + '@example.org'}`)[0].n, 1, 'nothing created');
+});
+
+test('an email-change code typed on /acces is refused with its own answer and stays usable on « Ton profil »', { skip }, async () => {
+  const { box, ip } = fresh();
+  const { startDossier } = await import('./start-dossier.mjs');
+  const c = await startDossier(profile(box), ip);
+  access.setAccessSender(async (to, loc, code) => { sent.push({ to, code }); });
+  const next = `${box}nv`;
+  await diag.submitScreen(c, 'profile', profile(box, { P4: `${next}@example.org` }), 'fr', ip);
+  const code = lastCode();
+  assert.deepEqual(await access.signInCandidate(`${next}@example.org`, code, ip), { changeCode: true });
+  const row = await codeRow(next);
+  assert.equal(row.used_at, null, 'not consumed'); assert.ok(row.payload, 'the change still waits');
+  assert.deepEqual(await access.signInCandidate(`${next}@example.org`, code === '000000' ? '111111' : '000000', ip), { wrong: true }, 'a wrong code learns nothing');
+  const done = await diag.completeProfileWithCode(`${next}@example.org`, code, ip, false, c.id);
+  assert.equal(done.ok, true, JSON.stringify(done)); assert.equal(done.change, true);
+  assert.equal((await raw`select email from candidates where id = ${c.id}`)[0].email, `${next}@example.org`);
+});
+
+test('an email-change code is refused without the session that asked for it, and is not consumed', { skip }, async () => {
+  const { box, ip } = fresh();
+  const { startDossier } = await import('./start-dossier.mjs');
+  const c = await startDossier(profile(box), ip);
+  const intruder = await startDossier(profile(`${box}x`), ip);
+  access.setAccessSender(async (to, loc, code) => { sent.push({ to, code }); });
+  const next = `${box}nv`;
+  await diag.submitScreen(c, 'profile', profile(box, { P4: `${next}@example.org` }), 'fr', ip);
+  const code = lastCode();
+  assert.deepEqual(await diag.completeProfileWithCode(`${next}@example.org`, code, ip, false), { wrong: true }, 'no session');
+  assert.deepEqual(await diag.completeProfileWithCode(`${next}@example.org`, code, ip, false, intruder.id), { wrong: true }, 'another dossier\'s session');
+  const row = await codeRow(next);
+  assert.equal(row.used_at, null, 'not consumed'); assert.ok(row.payload);
+  assert.equal((await raw`select email from candidates where id = ${c.id}`)[0].email, `${box}@example.org`, 'unchanged');
+  assert.equal((await diag.completeProfileWithCode(`${next}@example.org`, code, ip, false, c.id)).ok, true, 'her own session still can');
 });

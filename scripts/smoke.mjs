@@ -367,6 +367,11 @@ else {
   ok((await owner.save('profile', profile('Limite Email', { P4: `${base}@example.com` }))).json?.fatal === 'code_needed', 'start: asked again for the same address');
   const typed = await owner.post('/api/diag/verify', { email: `${base}@example.com`, code: (await plantCode(`${base}@example.com`)) ?? '' });
   ok(typed.status === 200 && typed.json?.ok === true && typed.json.next === 'diag1' && hasSession(owner), 'start: the code typed creates the dossier and opens the session');
+  // she lost the form's tab: the same code, typed on /acces, still creates her dossier with her answers
+  const tab = new Client();
+  ok((await new Client().save('profile', profile('Onglet Perdu', { P4: `tab${RUN}@example.com` }))).json?.fatal === 'code_needed', 'start: a new address asks for a code');
+  const viaAccess = await tab.post('/api/acces/code', { email: `tab${RUN}@example.com`, code: (await plantCode(`tab${RUN}@example.com`)) ?? '' });
+  ok(viaAccess.status === 200 && viaAccess.json?.next === '/interet' && hasSession(tab), `start: the form's code typed on /acces creates the dossier and opens the session (${viaAccess.status})`);
   // the same answer whether or not the address already has a dossier (a stranger learns nothing): a known mailbox (any « +tag », any case) and an unknown one
   const known = await new Client().save('profile', profile('Limite Email', { P4: `${base}+a@example.com` }));
   const unknown = await new Client().save('profile', profile('Limite Email', { P4: `unknown${RUN}@example.com` }));

@@ -330,18 +330,23 @@ const asPending = (p: unknown): PendingProfile | null => {
   const x = p as Partial<PendingProfile> | null;
   return x && typeof x === 'object' && x.answers && typeof x.answers === 'object' ? (x as PendingProfile) : null;
 };
+/** The code carries a change of email for an existing dossier (it is typed on « Ton profil », in the session that asked for it). */
+export const isPendingChange = (p: unknown): boolean => !!asPending(p)?.change;
 
 /**
- * The code typed after « Ton profil »: it applies the answers that waited for it. A change of email updates that dossier; an address
- * without dossier gets one; an unfinished dossier is opened and updated; an address with only finished dossiers gets `{ choose: true }`
- * (the code stays usable for that choice: open her space with it, or start a new one with `startNew`). The caller opens the session.
+ * The code typed after « Ton profil »: it applies the answers that waited for it. A change of email updates that dossier, and only from
+ * the session of that dossier (`sessionCandidateId`): anyone else holding the code gets `{ wrong: true }` and the code stays unspent. An
+ * address without dossier gets one; an unfinished dossier is opened and updated; an address with only finished dossiers gets
+ * `{ choose: true }` (the code stays usable for that choice: open her space with it, or start a new one with `startNew`). The caller
+ * opens the session.
  */
-export async function completeProfileWithCode(email: string, code: string, ip: string, startNew: boolean): Promise<ProfileCodeResult> {
+export async function completeProfileWithCode(email: string, code: string, ip: string, startNew: boolean, sessionCandidateId?: number): Promise<ProfileCodeResult> {
   const to = email.trim().slice(0, 254);
-  // a code that carries no profile (one sent for signing in) is not for this door: left unspent
+  const foreignChange = (pending: PendingProfile | null): boolean => !!pending?.change && (!pending.candidateId || pending.candidateId !== sessionCandidateId);
+  // a code that carries no profile (one sent for signing in) is not for this door: left unspent, and so is a change asked by another session
   const needsChoice = async (payload: unknown): Promise<boolean> => {
     const pending = asPending(payload);
-    if (!pending) return true;
+    if (!pending || foreignChange(pending)) return true;
     if (pending.change || startNew || pending.startNew) return false;
     const rows = await journeysOf(to);
     return rows.length > 0 && rows.every((r) => !!r.completed_at);
@@ -351,7 +356,7 @@ export async function completeProfileWithCode(email: string, code: string, ip: s
   const v = await verifyLoginCode({ purpose: 'candidate', email: to, code, ip, keep: async (p) => { asked = true; kept = await needsChoice(p); return kept; } });
   if (!('ok' in v)) return v;
   const pending = asPending(v.payload);
-  if (!pending) return { wrong: true };
+  if (!pending || foreignChange(pending)) return { wrong: true };
   if (await needsChoice(pending)) {
     if (asked && kept) return { choose: true };
     // the code was spent by its last try: a choice could not use it, so she gets her most recent dossier, as /acces would give it
@@ -361,7 +366,11 @@ export async function completeProfileWithCode(email: string, code: string, ip: s
     await run(`UPDATE candidates SET email_verified_at=(now() at time zone 'utc') WHERE id=? AND email_verified_at IS NULL`, last.id);
     return { ok: true, candidateId: last.id, next: 'done' };
   }
+  return applyPendingProfile(to, pending, ip);
+}
 
+/** The proven answers of a pending profile, written: to the dossier whose email changes, to her unfinished dossier, or to a new one. */
+async function applyPendingProfile(to: string, pending: PendingProfile, ip: string): Promise<ProfileCodeResult> {
   let target: Candidate | undefined;
   if (pending.change) {
     target = pending.candidateId ? await getCandidate(pending.candidateId) : undefined;
@@ -374,4 +383,20 @@ export async function completeProfileWithCode(email: string, code: string, ip: s
   const res = await saveScreen(target, 'profile', pending.answers, pending.locale, ip, false, true);
   if (!res.ok) return { failed: true, fatal: res.fatal ?? 'invalid' };
   return { ok: true, candidateId: res.candidateId, next: res.next, ...(pending.change ? { change: true } : {}) };
+}
+
+/**
+ * A code typed on /acces (« Retrouver mon espace ») that carries a pending new-dossier profile: she lost the form's code step (a new
+ * tab, another browser), and the code is enough. Her answers are applied as the form's code step applies them: her dossier is created,
+ * or her unfinished one updated. Returns the dossier, or `null` when there is nothing to apply here: not a new-dossier profile, or an
+ * address with only finished dossiers and no new journey asked for (/acces then opens her most recent one, as « Ouvrir mon espace »).
+ */
+export async function applyPendingFromAccess(email: string, payload: unknown, ip: string): Promise<{ candidateId: number } | null> {
+  const pending = asPending(payload);
+  if (!pending || pending.change) return null;
+  const to = email.trim().slice(0, 254);
+  const rows = await journeysOf(to);
+  if (!pending.startNew && rows.length > 0 && rows.every((r) => !!r.completed_at)) return null;
+  const r = await applyPendingProfile(to, pending, ip);
+  return 'ok' in r ? { candidateId: r.candidateId } : null;
 }

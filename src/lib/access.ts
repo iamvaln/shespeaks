@@ -6,6 +6,7 @@ import { issueLoginCode, verifyLoginCode } from './login-codes.ts';
 import { deferMail, loginCodeEmail, runNow, sendMail } from './mail.ts';
 import { checkAccessRate } from './ratelimit.ts';
 import { getCandidate } from './data.ts';
+import { applyPendingFromAccess, isPendingChange } from './diagnostic.ts';
 import type { Locale } from './questions.ts';
 
 export type Journey = { id: number; email: string; completed_at: string | null; created_at: string; city: string | null; city_other: string | null; locale: Locale };
@@ -57,17 +58,28 @@ export async function requestAccess(email: string, ip: string): Promise<{ retryA
   return devCode ? { devCode } : {};
 }
 
-export type SignIn = { ok: true; candidateId: number; next: '/plan' | '/interet'; others: number } | { wrong: true } | { retryAfterSec: number };
+export type SignIn =
+  | { ok: true; candidateId: number; next: '/plan' | '/interet'; others: number }
+  | { wrong: true }
+  | { retryAfterSec: number }
+  /** the right code, but it confirms a new email: it is typed on « Ton profil », in the session that asked for it (left unspent) */
+  | { changeCode: true };
 
 /**
  * The code typed for her email -> the dossier it opens (the unfinished one, else the most recent). An unknown address and a wrong code
- * take the same path and give the same answer. The caller opens the session.
+ * take the same path and give the same answer. A code sent by « Ton profil » works here too: the answers waiting behind it are applied
+ * first (her dossier is created, or her unfinished one updated), because she may have lost the form's tab. A code that confirms a new
+ * email is not spent here: only its holder learns that it belongs to « Ton profil ». The caller opens the session.
  */
 export async function signInCandidate(email: string, code: string, ip: string): Promise<SignIn> {
-  const v = await verifyLoginCode({ purpose: 'candidate', email, code, ip });
+  // verifyLoginCode asks `keep` only while tries remain: a change code spent by its last try is simply wrong
+  let kept = false;
+  const v = await verifyLoginCode({ purpose: 'candidate', email, code, ip, keep: async (p) => (kept = isPendingChange(p)) });
   if (!('ok' in v)) return v;
+  if (isPendingChange(v.payload)) return kept ? { changeCode: true } : { wrong: true };
+  const applied = await applyPendingFromAccess(email, v.payload, ip);
   const rows = await journeysOf(email);
-  const target = resumeTarget(rows);
+  const target = applied ? rows.find((r) => r.id === applied.candidateId) : resumeTarget(rows);
   if (!target) return { wrong: true };
   // only the dossier she opens is marked: the proof belongs to the session that typed the code (see mailbox_proven), not to the other rows
   await run(`UPDATE candidates SET email_verified_at=(now() at time zone 'utc') WHERE id=? AND email_verified_at IS NULL`, target.id);
