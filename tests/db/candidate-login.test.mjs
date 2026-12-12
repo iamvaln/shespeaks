@@ -159,3 +159,22 @@ test('end to end: the session a correct code opens is proven and lists the sibli
   const unproven = await sessions.readSession(await sessions.createSession({ subject: 'candidate', candidateId: open }));
   assert.equal(unproven.mailboxProven, false);
 });
+
+test('the real code emails, as written to email_log, keep no six-digit code (fr and en, candidate and coach)', { skip }, async () => {
+  delete process.env.RESEND_API_KEY; // recorded only, never sent
+  const mail = await import('../../src/lib/mail.ts');
+  for (const who of ['candidate', 'coach']) {
+    for (const loc of ['fr', 'en']) {
+      const code = String(crypto.randomInt(100000, 1_000_000));
+      const built = mail.loginCodeEmail(code, loc, who);
+      assert.ok(built.subject.includes(code) && built.text.includes(code), `${who}/${loc}: the email itself carries the code`);
+      const to = `mask-${who}-${loc}@example.org`;
+      await mail.sendMail({ ...built, to, kind: who === 'coach' ? 'coach_code' : 'candidate_code' });
+      const [row] = await raw`select subject, body_text from email_log where to_addr = ${to}`;
+      assert.ok(row, `${who}/${loc}: logged`);
+      assert.doesNotMatch(row.subject, /\d{6}/, `${who}/${loc}: subject`);
+      assert.doesNotMatch(row.body_text, /\d{6}/, `${who}/${loc}: body`);
+      assert.match(row.subject + row.body_text, /••••••/, `${who}/${loc}: the code is masked, the rest is kept`);
+    }
+  }
+});
