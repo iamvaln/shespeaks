@@ -15,7 +15,7 @@ import { admission } from './admission.ts';
 import { todayIso } from './dates.ts';
 import { emailDomainAccepts, isWhatsappNumber, mailboxKey, strictContactChecks } from './contact.ts';
 import { checkChangeRate, checkCreateEmail } from './ratelimit.ts';
-import { appUrl, candidateConfirmation, candidateStarted, coachNewDiagnostic, deferMail, sendMail } from './mail.ts';
+import { accessUrl, appUrl, candidateConfirmation, candidateStarted, coachNewDiagnostic, deferMail, sendMail } from './mail.ts';
 
 export const BRANCH_LABEL: Record<Branch, string> = {
   A: 'A · Recherche de sujet',
@@ -200,7 +200,7 @@ async function saveScreen(session: Candidate | undefined, screenId: string, valu
 
   const fresh = (await getCandidate(result.id))!;
   if (result.created && fresh.email) {
-    const m = candidateStarted({ name: fresh.name ?? '' }, `${appUrl()}/acces`, fresh.locale);
+    const m = candidateStarted({ name: fresh.name ?? '' }, accessUrl(), fresh.locale);
     deferMail(() => sendMail({ ...m, to: fresh.email!, kind: 'candidate_started', candidateId: fresh.id }));
   }
   if (result.finishedNow) deferMail(() => notifyCompletion(fresh.id)); // after the response: the candidate never waits on email
@@ -282,7 +282,7 @@ async function notifyCompletion(id: number) {
   const jobs: Promise<unknown>[] = [];
   // candidate: confirmation of reception
   if (c.email) {
-    const m = candidateConfirmation({ name: c.name ?? '' }, `${appUrl()}/reprendre/${c.token}`, c.locale);
+    const m = candidateConfirmation({ name: c.name ?? '' }, accessUrl(), c.locale);
     jobs.push(sendMail({ ...m, to: c.email, kind: 'candidate_confirmation', candidateId: id }));
   }
   // coach(es) / admin: new diagnostic, with direct link to the fiche

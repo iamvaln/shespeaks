@@ -2,7 +2,7 @@
 // Idempotent: a reminder is written to the journal (calendar_reminders) before it is sent, and given back if the send fails.
 import { all, getSetting } from './db.ts';
 import { findEvent, listEvents, type Candidate } from './data.ts';
-import { appUrl, candidateClosingReminder, candidateExchangeReminder, candidateSubmitReminder, sendMail, type Mail } from './mail.ts';
+import { accessUrl, candidateClosingReminder, candidateExchangeReminder, candidateSubmitReminder, sendMail, type Mail } from './mail.ts';
 import { journeyOf } from './proposals.ts';
 import { screenProgress, transmissionFor } from './progress.ts';
 import { mailboxKey } from './contact.ts';
@@ -105,7 +105,7 @@ export async function runCalendarReminders(now = new Date(), opts: { dry?: boole
 
 function mailFor(p: Planned): Mail {
   const c = p.c;
-  const url = `${appUrl()}/reprendre/${c.token}`;
+  const url = accessUrl();
   const day = (iso: string) => fmtDate(iso, c.locale);
   const base = p.kind === 'closing'
     ? candidateClosingReminder({ name: c.name ?? '' }, url, c.locale, { daysLeft: p.daysLeft, deadline: day(p.target), step: screenProgress(c, p.transmission) })

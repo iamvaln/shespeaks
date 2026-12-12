@@ -8,6 +8,8 @@ import { typoFr } from './text.ts';
 import type { Locale } from './questions.ts';
 
 export const appUrl = () => resolveAppUrl(process.env).url;
+/** The only link to her space: the sign-in page. No token, no email in it. */
+export const accessUrl = () => `${appUrl()}/acces`;
 const API = () => (process.env.RESEND_API_URL || 'https://api.resend.com').replace(/\/$/, '');
 // MAIL_FROM must be an address on a domain verified in Resend (e.g. "SheSpeaks <no-reply@mail.yourdomain.com>").
 const FROM = () => process.env.MAIL_FROM || 'SheSpeaks <onboarding@resend.dev>';
@@ -172,7 +174,7 @@ export function candidateStarted(c: { name: string }, resumeUrl: string, loc: Lo
     ? build('Ton formulaire SheSpeaks est commencé', {
         heading: `Bienvenue ${first(c.name)} !`,
         paragraphs: [
-          'Tes réponses sont enregistrées au fur et à mesure. Si tu t’interromps, tu pourras reprendre exactement là où tu t’es arrêtée, depuis n’importe quel appareil, avec ce lien personnel.',
+          'Tes réponses sont enregistrées au fur et à mesure. Si tu t’interromps, tu pourras reprendre exactement là où tu t’es arrêtée, depuis n’importe quel appareil, en te connectant avec ton email : on t’envoie un code.',
           'Le parcours prend 8 à 10 minutes.',
         ],
         cta: { label: 'Reprendre mon formulaire', url: resumeUrl },
@@ -180,7 +182,7 @@ export function candidateStarted(c: { name: string }, resumeUrl: string, loc: Lo
     : build('Your SheSpeaks interest form has started', {
         heading: `Welcome ${first(c.name)}!`,
         paragraphs: [
-          'Your answers are saved as you go. If you get interrupted, you can pick up exactly where you left off, from any device, using this personal link.',
+          'Your answers are saved as you go. If you get interrupted, you can pick up exactly where you left off, from any device, by signing in with your email: we send you a code.',
           'The journey takes 8 to 10 minutes.',
         ],
         cta: { label: 'Resume my form', url: resumeUrl },
@@ -193,7 +195,7 @@ export function candidateConfirmation(c: { name: string }, planUrl: string, loc:
         heading: `C’est reçu, ${first(c.name)} !`,
         paragraphs: [
           'L’équipe SheSpeaks a bien reçu ton formulaire d’intérêt. On le relit et on revient vers toi sur WhatsApp ou par email pour la suite.',
-          'Ton plan de route personnalisé est prêt : retrouve-le quand tu veux avec le lien ci-dessous.',
+          'Ton plan de route personnalisé est prêt : retrouve-le quand tu veux en te connectant avec ton email (tu recevras un code).',
         ],
         cta: { label: 'Voir mon plan de route', url: planUrl },
       })
@@ -201,7 +203,7 @@ export function candidateConfirmation(c: { name: string }, planUrl: string, loc:
         heading: `Got it, ${first(c.name)}!`,
         paragraphs: [
           'The SheSpeaks team has received your interest form. We are reading it and will get back to you on WhatsApp or by email.',
-          'Your personalised roadmap is ready: come back to it anytime with the link below.',
+          'Your personalised roadmap is ready: come back to it anytime by signing in with your email (you will receive a code).',
         ],
         cta: { label: 'See my roadmap', url: planUrl },
       });

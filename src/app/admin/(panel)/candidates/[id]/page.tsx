@@ -33,7 +33,7 @@ import { currentSubject } from '@/lib/ai-subject';
 import { getSubjectProposal } from '@/lib/ai-subject-store';
 import { UseInField } from '@/components/UseInField';
 import { initials, wordCount } from '@/lib/text';
-import { appUrl } from '@/lib/mail';
+import { accessUrl } from '@/lib/mail';
 import { admissionOpen } from '@/lib/calendar';
 import { ficheTabs, tracksInOwnTab } from '@/lib/fiche-tabs';
 import { SiteTab } from './SiteTab';
@@ -113,7 +113,7 @@ export default async function Fiche({ params, searchParams }: { params: Promise<
   // her form is not finished and still open: the coach can nudge her on WhatsApp with a message ready to send (#47)
   const asks = asksTransmission(c.city, refs); // her event asks the transmission questions: the step count, the resume screen, the nudge
   const nudgeUrl = !c.completed_at && (await admission(c)).open
-    ? finishFormWhatsApp({ whatsapp: c.whatsapp, name: c.name, locale: c.locale, screenLabel: screenLabelFor(c, asks), resumeUrl: `${appUrl()}/reprendre/${c.token}` })
+    ? finishFormWhatsApp({ whatsapp: c.whatsapp, name: c.name, locale: c.locale, screenLabel: screenLabelFor(c, asks), accessUrl: accessUrl() })
     : null;
   const subjectReady = !!subject?.title?.trim() && !!subject?.abstract?.trim();
   const waitsForChoice = needsChoice(c.branch, exchanges); // A and B: « Choisir » and the send of the subject are greyed until she has chosen one of the tracks sent
@@ -343,7 +343,7 @@ export default async function Fiche({ params, searchParams }: { params: Promise<
         <div className="a-actions">
           <a className="a-btn is-ghost a-jump" href="#suivi">Suivi ↓</a>
           {wa && <a className="a-btn is-amber" href={`https://wa.me/${wa}`} target="_blank" rel="noopener noreferrer"><Icon name="message" />Écrire sur WhatsApp</a>}
-          {wa && <a className="a-btn is-ghost" href={`https://wa.me/${wa}?text=${encodeURIComponent(`${c.locale === 'en' ? `Hello ${c.name?.split(' ')[0] ?? ''}, here is your personal link to get back to your SheSpeaks space: ` : `Bonjour ${c.name?.split(' ')[0] ?? ''}, voici ton lien personnel pour retrouver ton espace SheSpeaks : `}${appUrl()}/reprendre/${c.token}`)}`} target="_blank" rel="noopener noreferrer">Envoyer son lien d’accès sur WhatsApp</a>}
+          {wa && <a className="a-btn is-ghost" href={`https://wa.me/${wa}?text=${encodeURIComponent(c.locale === 'en' ? `Hello ${c.name?.split(' ')[0] ?? ''}, to get back to your SheSpeaks space, sign in with your email at ${accessUrl()}: you will receive a code.` : `Bonjour ${c.name?.split(' ')[0] ?? ''}, pour retrouver ton espace SheSpeaks, connecte-toi avec ton email sur ${accessUrl()} : tu recevras un code.`)}`} target="_blank" rel="noopener noreferrer">Lui rappeler comment se connecter (WhatsApp)</a>}
           {c.email && <a className="a-btn is-ghost" href={`mailto:${c.email}`}><Icon name="mail" />Envoyer un email</a>}
           {!c.completed_at && (c.admitted_late_at || formClosed) && (
             <form action={admitLateAction}>

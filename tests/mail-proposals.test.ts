@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { candidateCoachMessage, coachCandidateMessage, candidateChoiceSent, candidateClosingReminder, candidateExchangeReminder, candidateSubmitReminder, candidatePhotoRequested, candidateProposalReminder, candidateReadyToSubmit, candidateSubjectSent, coachCandidateAnswered } from '../src/lib/mail.ts';
 
-const url = 'https://shespeaks.test/reprendre/tok';
+const url = 'https://shespeaks.test/acces';
 const ai = /\bIA\b|\bAI\b|intelligence artificielle|artificial intelligence|Claude|OpenAI|GPT/i;
 
 test('candidate emails exist in French and English, carry her link, never mention AI', () => {
@@ -60,8 +60,8 @@ test('the calendar reminders say how many days are left, in both languages', () 
 test('message emails: hers to the coaches, the coach\'s to her (FR/EN, her link, no AI wording), the text escaped', () => {
   const ai = /\bIA\b|\bAI\b|intelligence artificielle|artificial intelligence|Claude|OpenAI|GPT/i;
   for (const loc of ['fr', 'en'] as const) {
-    const m = candidateCoachMessage('Awa Test', 'https://x.test/reprendre/tok', loc, 'Bonne question <b>!</b>');
-    assert.ok(m.text.includes('https://x.test/reprendre/tok'));
+    const m = candidateCoachMessage('Awa Test', 'https://x.test/acces', loc, 'Bonne question <b>!</b>');
+    assert.ok(m.text.includes('https://x.test/acces'));
     assert.ok(!ai.test(m.subject + m.text), loc);
     assert.ok(m.html.includes('&lt;b&gt;!&lt;/b&gt;') && !m.html.includes('<b>!</b>'));
   }
