@@ -1,5 +1,5 @@
 // Conversations between the coach and the candidate outside the proposals' buttons (migration 0017): a reply under one exchange, or a
-// message on its own. Each message is emailed to the other side; a candidate's message waits for the coach until she answers or marks it.
+// message on its own. Each message is emailed to the other side; a candidate's message waits for the coach until they answer or mark it.
 import { all, get, run } from './db.ts';
 import { getCandidate } from './data.ts';
 import { coachRecipients } from './diagnostic.ts';

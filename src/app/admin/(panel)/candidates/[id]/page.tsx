@@ -692,7 +692,7 @@ export default async function Fiche({ params, searchParams }: { params: Promise<
           <Fold id="h-suivi" anchor="suivi" title="Suivi" bodyClassName="">
             <form key={`${c.status}|${c.coach_id ?? ''}|${c.next_point_date ?? ''}`} action={followUpAction} className="a-stack">
               <input type="hidden" name="id" value={id} /><input type="hidden" name="tab" value={tab === 'sujet' ? '' : tab} />
-              {/* what the page showed: only a field she changes is saved, so a page left open never overwrites what a colleague did meanwhile */}
+              {/* what the page showed: only a field the coach changes is saved, so a page left open never overwrites what a colleague did meanwhile */}
               <input type="hidden" name="was_status" value={c.status} /><input type="hidden" name="was_coach" value={c.coach_id ?? ''} /><input type="hidden" name="was_date" value={c.next_point_date ?? ''} />
               <div className="a-stack" style={{ gap: 6 }}>
                 <label className="a-label" htmlFor="suivi-status">Statut</label>

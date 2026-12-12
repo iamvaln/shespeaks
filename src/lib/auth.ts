@@ -71,7 +71,7 @@ export async function signInCoach(email: string, code: string, ip: string): Prom
   return { ok: true, coachId: coach.id };
 }
 
-/** The invitation tells the coach to sign in with her email: no link, no secret. */
+/** The invitation tells the coach to sign in with their email: no link, no secret. */
 export async function inviteCoach(coach: Coach, invitedBy: string) {
   const m = coachInvite(coach.name, invitedBy, `${appUrl()}/admin/login`);
   return sendMail({ ...m, to: coach.email, kind: 'coach_invite' });

@@ -1,4 +1,4 @@
-// WhatsApp links with a prefilled message (wa.me): the coach sends them from her own phone. Pure: unit-tested.
+// WhatsApp links with a prefilled message (wa.me): the coach sends them from their own phone. Pure: unit-tested.
 import type { Locale } from './questions.ts';
 
 const digits = (n: string | null | undefined) => (n ?? '').replace(/\D/g, '');

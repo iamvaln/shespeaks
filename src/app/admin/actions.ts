@@ -364,7 +364,7 @@ export async function inviteCoachAction(f: FormData) {
   const coach = (await get<Coach>('SELECT * FROM coaches WHERE id=?', newId))!;
   const sent = await inviteCoach(coach, me.name);
   if (sent === 'sent') return back('/admin/coaches', `Invitation envoyée à ${email}`);
-  const why = sent === 'failed' ? 'l’envoi a échoué. Le coach peut se connecter depuis la page de connexion avec son email' : 'l’envoi d’emails n’est pas configuré';
+  const why = sent === 'failed' ? 'l’envoi a échoué. La connexion reste possible depuis la page de connexion, avec son email' : 'l’envoi d’emails n’est pas configuré';
   return back('/admin/coaches', `${name} figure dans l’équipe, mais l’email d’invitation n’est pas parti (détail dans la page Emails) : ${why}.`, true);
 }
 export async function toggleCoachAction(f: FormData) {
