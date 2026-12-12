@@ -89,6 +89,9 @@ The footer links to the coach space (`/admin/login`), which is public, so the lo
 | Login code requests from one IP (whatever the email) | 10 per 10 minutes |
 | Login code requests for one email, **coach or not** | 5 per 10 minutes |
 | Attempts to type a login code, per IP | 20 per 10 minutes |
+| **Wrong** login codes typed for one mailbox, from any IP, account or not (coach codes and candidate codes counted apart) | 10 per hour and 30 per 24 hours |
+
+Six digits are few: the per-mailbox ceiling on wrong codes is what stops someone with many IP addresses from guessing a coach's (or a candidate's) codes as they are reissued. Every wrong code counts, whether or not the address has an account, so the ceiling reveals nothing; a right code does not count; once the ceiling is reached even the right code waits (429 with `Retry-After`).
 
 Requests for unknown addresses count exactly like coaches', and the answer is the same neutral message, so the form does not reveal who is a coach. In production the lookup, the one-time code and the email all run after the response, so the request does the same work for every address and timing does not tell them apart. The client IP is the last entry of `x-forwarded-for` (the address that connected to Traefik; earlier entries are client-supplied), falling back to `x-real-ip`, then to `unknown`.
 

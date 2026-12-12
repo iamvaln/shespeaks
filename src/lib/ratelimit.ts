@@ -62,6 +62,10 @@ export async function hit({ bucket, key, max, windowSec }: RateLimit): Promise<R
   return res;
 }
 
+/** Takes back the newest hit of a counter (the one just recorded, or the last press of an outage). */
+const refundOne = (l: { bucket: string; key: string }) =>
+  run(`DELETE FROM rate_limit_hits WHERE id = (SELECT id FROM rate_limit_hits WHERE bucket=? AND key=? ORDER BY at DESC, id DESC LIMIT 1)`, l.bucket, l.key);
+
 // ---- policies ---------------------------------------------------------------------------------------------------
 export const LOGIN_WINDOW_SEC = 600;
 export const LOGIN_MAX_PER_IP = 10; // code requests from one address, whatever the email typed
@@ -73,6 +77,34 @@ export async function checkLoginRate(ip: string, email: string): Promise<RateRes
   const byIp = await hit({ bucket: 'login:ip', key: rateKey(ipBucket(ip)), max: LOGIN_MAX_PER_IP, windowSec: LOGIN_WINDOW_SEC });
   if (!byIp.ok || !email) return byIp;
   return hit({ bucket: 'login:email', key: rateKey(email), max: LOGIN_MAX_PER_EMAIL, windowSec: LOGIN_WINDOW_SEC });
+}
+
+// ---- wrong login codes, per mailbox ---------------------------------------------------------------------------------
+// Six digits: the five tries per code and the per-IP limits alone still let a few addresses guess one mailbox's codes for weeks
+// (a new code every few minutes). This ceiling counts the WRONG tries typed for one mailbox, from any address, whether or not it has
+// a dossier or a coach account (so it tells nothing), and once reached even the right code waits.
+export const CODE_FAIL_MAX_PER_HOUR = 10;
+export const CODE_FAIL_MAX_PER_DAY = 30;
+const codeFailLimits = (purpose: string, mailbox: string): RateLimit[] => [
+  { bucket: `code-fail:${purpose}:1h`, key: rateKey(mailbox), max: CODE_FAIL_MAX_PER_HOUR, windowSec: 3600 },
+  { bucket: `code-fail:${purpose}:24h`, key: rateKey(mailbox), max: CODE_FAIL_MAX_PER_DAY, windowSec: 86400 },
+];
+
+/**
+ * Claims one wrong try for this mailbox BEFORE the code is compared (so parallel guesses cannot all slip under the ceiling), or
+ * refuses when the ceiling is reached. A try that turns out right gives its claim back with `refundCodeFailure`.
+ */
+export async function claimCodeFailure(purpose: string, mailbox: string): Promise<RateResult> {
+  const [hour, day] = codeFailLimits(purpose, mailbox);
+  const h = await hit(hour);
+  if (!h.ok) return h;
+  const d = await hit(day);
+  if (!d.ok) await refundOne(hour); // refused for the day: this try did not happen, the hour must not count it
+  return d;
+}
+/** The try was right: it was never a wrong one. */
+export async function refundCodeFailure(purpose: string, mailbox: string): Promise<void> {
+  for (const l of codeFailLimits(purpose, mailbox)) await refundOne(l);
 }
 
 export const ACCESS_MAX_PER_IP = 10;
@@ -120,10 +152,6 @@ const aiLimits = (coachId: number, candidateId: number) => [
   { bucket: 'ai:coach', key: rateKey(`coach:${coachId}`), max: AI_MAX_PER_COACH, windowSec: AI_WINDOW_SEC },
   { bucket: 'ai:candidate', key: rateKey(`candidate:${candidateId}`), max: AI_MAX_PER_CANDIDATE, windowSec: AI_WINDOW_SEC },
 ];
-
-/** Takes back the newest hit of a counter (the one just recorded, or the last press of an outage). */
-const refundOne = (l: { bucket: string; key: string }) =>
-  run(`DELETE FROM rate_limit_hits WHERE id = (SELECT id FROM rate_limit_hits WHERE bucket=? AND key=? ORDER BY at DESC, id DESC LIMIT 1)`, l.bucket, l.key);
 
 export async function checkAiRate(coachId: number, candidateId: number): Promise<RateResult> {
   const [byCoach, byCandidate] = aiLimits(coachId, candidateId);

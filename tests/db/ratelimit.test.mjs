@@ -125,6 +125,8 @@ test('the policies are the ones documented', { skip }, () => {
   assert.equal(rl.CREATE_WINDOW_SEC, 3600);
   assert.equal(rl.CREATE_MAX_PER_IP, 30);
   assert.equal(rl.CREATE_MAX_PER_EMAIL, 3);
+  assert.equal(rl.CODE_FAIL_MAX_PER_HOUR, 10);
+  assert.equal(rl.CODE_FAIL_MAX_PER_DAY, 30);
 });
 
 test('candidate creation: hits age out of the one-hour window, and the delay follows the oldest hit', { skip }, async () => {

@@ -97,14 +97,16 @@ test('malformed codes are wrong; spaces are ignored', { skip }, async () => {
 
 test('too many tries from one address are slowed down', { skip }, async () => {
   let last;
-  for (let i = 0; i < 22; i++) last = await codes.verifyLoginCode({ purpose: 'candidate', email: 'a9@example.org', code: '000000', ip: '198.51.100.9' });
+  // a new mailbox every time: the per-mailbox ceiling on wrong tries must not be what answers here
+  for (let i = 0; i < 22; i++) last = await codes.verifyLoginCode({ purpose: 'candidate', email: `a9-${i}@example.org`, code: '000000', ip: '198.51.100.9' });
   assert.ok('retryAfterSec' in last);
 });
 
 test('concurrent wrong tries from many addresses use up the five tries; the right code then fails', { skip }, async () => {
   const code = await codes.issueLoginCode({ purpose: 'candidate', email: 'b1@example.org' });
   const wrong = other(code);
-  const rs = await Promise.all(Array.from({ length: 10 }, (_, n) => codes.verifyLoginCode({ purpose: 'candidate', email: 'b1@example.org', code: wrong, ip: `192.0.2.${n + 10}` })));
+  // eight, not more: the ninth try below must still be under the mailbox's ceiling of ten wrong tries an hour
+  const rs = await Promise.all(Array.from({ length: 8 }, (_, n) => codes.verifyLoginCode({ purpose: 'candidate', email: 'b1@example.org', code: wrong, ip: `192.0.2.${n + 10}` })));
   assert.ok(rs.every((r) => r.wrong));
   assert.deepEqual(await codes.verifyLoginCode({ purpose: 'candidate', email: 'b1@example.org', code, ip: '192.0.2.99' }), { wrong: true });
 });
@@ -151,4 +153,54 @@ test('issuing a code deletes the rows that expired more than 24 hours ago', { sk
   await raw`update login_codes set expires_at = (now() at time zone 'utc') - interval '2 hours' where mailbox = 'p7@example.org'`;
   await codes.issueLoginCode({ purpose: 'candidate', email: 'p6@example.org' });
   assert.equal((await payloadOf('p7@example.org')).length, 1, 'a row expired two hours ago is kept');
+});
+
+// ---- per-mailbox ceiling on wrong tries: six digits against a few IPs and a code reissued every five tries -------------------
+let ipN = 0;
+const freshIp = () => `198.18.${Math.floor(ipN / 250)}.${1 + (ipN++ % 250)}`; // a new client address for every try
+const tryCode = (purpose, email, code) => codes.verifyLoginCode({ purpose, email, code, ip: freshIp() });
+const ageFailures = (minutes) => raw.unsafe(`update rate_limit_hits set at = at - interval '${minutes} minutes' where bucket like 'code-fail:%'`);
+
+test('ten wrong tries an hour per mailbox, from any address; the eleventh waits, even with the right code', { skip }, async () => {
+  for (let i = 0; i < 10; i++) {
+    const code = await codes.issueLoginCode({ purpose: 'coach', email: 'f1@example.org' }); // a new code each time: the five tries per code are not what stops it
+    assert.deepEqual(await tryCode('coach', 'f1@example.org', other(code)), { wrong: true }, `wrong try ${i + 1}`);
+  }
+  const code = await codes.issueLoginCode({ purpose: 'coach', email: 'f1@example.org' });
+  const limited = await tryCode('coach', 'f1@example.org', code);
+  assert.ok(limited.retryAfterSec > 0 && limited.retryAfterSec <= 3600, JSON.stringify(limited));
+  const [row] = await raw`select attempts, used_at from login_codes where mailbox = 'f1@example.org' and used_at is null`;
+  assert.equal(row.attempts, 0, 'refused before the code is compared: it is not even spent');
+  assert.equal((await tryCode('coach', 'F1@Example.org', code)).retryAfterSec > 0, true, 'the same mailbox, however it is typed');
+  const elsewhere = await codes.issueLoginCode({ purpose: 'coach', email: 'f2@example.org' });
+  assert.equal((await tryCode('coach', 'f2@example.org', elsewhere)).ok, true, 'another mailbox is not affected');
+});
+
+test('an unknown address is limited the same way: the ceiling tells nothing about who has an account', { skip }, async () => {
+  for (let i = 0; i < 10; i++) assert.deepEqual(await tryCode('candidate', 'nobody-f3@example.org', '123456'), { wrong: true });
+  assert.ok((await tryCode('candidate', 'nobody-f3@example.org', '123456')).retryAfterSec > 0);
+});
+
+test('a right code does not count as a wrong try', { skip }, async () => {
+  for (let i = 0; i < 9; i++) await tryCode('candidate', 'f4@example.org', '000000');
+  const code = await codes.issueLoginCode({ purpose: 'candidate', email: 'f4@example.org' });
+  assert.equal((await tryCode('candidate', 'f4@example.org', code)).ok, true, 'the ninth wrong try is still under the ceiling');
+  assert.deepEqual(await tryCode('candidate', 'f4@example.org', '000000'), { wrong: true }, 'the tenth wrong try is allowed');
+  assert.ok((await tryCode('candidate', 'f4@example.org', '000000')).retryAfterSec > 0, 'the eleventh is not');
+});
+
+test('thirty wrong tries a day per mailbox, even spread over the hours', { skip }, async () => {
+  for (let h = 0; h < 3; h++) {
+    for (let i = 0; i < 10; i++) assert.deepEqual(await tryCode('candidate', 'f5@example.org', '000000'), { wrong: true }, `hour ${h}, try ${i + 1}`);
+    await ageFailures(61);
+  }
+  const code = await codes.issueLoginCode({ purpose: 'candidate', email: 'f5@example.org' });
+  const limited = await tryCode('candidate', 'f5@example.org', code);
+  assert.ok(limited.retryAfterSec > 3600, JSON.stringify(limited));
+});
+
+test('the ceiling keys are opaque: no address, no mailbox', { skip }, async () => {
+  const rows = await raw`select distinct key from rate_limit_hits where bucket like 'code-fail:%'`;
+  assert.ok(rows.length > 0);
+  for (const r of rows) assert.match(r.key, /^[0-9a-f]{32}$/);
 });

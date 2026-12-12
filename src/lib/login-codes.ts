@@ -5,7 +5,7 @@ import { all, get, run, tx } from './db.ts';
 import { mailboxKey } from './contact.ts';
 import { secret } from './secret.ts';
 import { purgeSessions } from './sessions.ts';
-import { hit, ipBucket, LOGIN_WINDOW_SEC, rateKey, VERIFY_MAX_PER_IP } from './ratelimit.ts';
+import { claimCodeFailure, hit, ipBucket, LOGIN_WINDOW_SEC, rateKey, refundCodeFailure, VERIFY_MAX_PER_IP } from './ratelimit.ts';
 
 /** The cron's housekeeping: login codes created more than a day ago (a pending payload holds profile answers) and long-ended sessions. */
 export async function purgeAccess(): Promise<{ sessions: number; codes: number }> {
@@ -41,8 +41,9 @@ export async function issueLoginCode(i: { purpose: CodePurpose; email: string; p
 }
 
 /**
- * The code typed for this email and purpose. Every wrong try counts against the live codes; after five they are void, and one address
- * cannot try more than a few codes per window: six digits are not guessed.
+ * The code typed for this email and purpose. Every wrong try counts against the live codes; after five they are void. One address
+ * cannot try more than a few codes per window, and one mailbox takes ten wrong tries an hour and thirty a day (ratelimit.ts), from
+ * any number of addresses: six digits are not guessed.
  */
 export async function verifyLoginCode(i: {
   purpose: CodePurpose; email: string; code: string; ip: string;
@@ -53,9 +54,12 @@ export async function verifyLoginCode(i: {
     ? await hit({ bucket: 'resume:ip', key: rateKey(ipBucket(i.ip)), max: CODE_MAX_PER_IP, windowSec: LOGIN_WINDOW_SEC })
     : await hit({ bucket: 'verify:ip', key: rateKey(ipBucket(i.ip)), max: VERIFY_MAX_PER_IP, windowSec: LOGIN_WINDOW_SEC });
   if (!rate.ok) return { retryAfterSec: rate.retryAfterSec };
+  const mailbox = mailboxKey(i.email);
+  // the per-mailbox ceiling on wrong tries (any address, known or not): claimed before the comparison, given back if the code is right
+  const ceiling = await claimCodeFailure(i.purpose, mailbox);
+  if (!ceiling.ok) return { retryAfterSec: ceiling.retryAfterSec };
   const typed = i.code.replace(/\s/g, '');
   if (!/^\d{6}$/.test(typed)) return { wrong: true };
-  const mailbox = mailboxKey(i.email);
   // Every try, right or wrong, spends one of the five tries atomically BEFORE the comparison: concurrent guesses cannot all read
   // « attempts = 0 ». The claim below re-checks the limit and the expiry, so a code voided meanwhile cannot be redeemed.
   const live = await all<{ id: number; code_hash: string; attempts: number; payload: unknown }>(
@@ -69,11 +73,16 @@ export async function verifyLoginCode(i: {
   for (const l of live) {
     const b = Buffer.from(l.code_hash);
     if (want.length === b.length && crypto.timingSafeEqual(want, b)) {
-      if (i.keep && l.attempts < CODE_MAX_TRIES && await i.keep(l.payload)) return { ok: true, payload: l.payload };
+      if (i.keep && l.attempts < CODE_MAX_TRIES && await i.keep(l.payload)) {
+        await refundCodeFailure(i.purpose, mailbox);
+        return { ok: true, payload: l.payload };
+      }
       const used = await get<{ id: number }>(
         `UPDATE login_codes SET used_at=(now() at time zone 'utc'), payload=NULL WHERE id=? AND used_at IS NULL AND attempts <= ${CODE_MAX_TRIES}
            AND expires_at > (now() at time zone 'utc') RETURNING id`, l.id);
-      return used ? { ok: true, payload: l.payload } : { wrong: true };
+      if (!used) return { wrong: true };
+      await refundCodeFailure(i.purpose, mailbox);
+      return { ok: true, payload: l.payload };
     }
   }
   return { wrong: true };

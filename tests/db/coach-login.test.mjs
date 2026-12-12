@@ -117,9 +117,21 @@ test('first start: ADMIN_EMAIL creates the first coach when none exists', { skip
 
 test('the 21st code try from one address is limited', { skip }, async () => {
   const same = '198.51.100.77';
-  for (let i = 0; i < 20; i++) assert.deepEqual(await auth.signInCoach('x@example.org', '000000', same), { wrong: true });
-  const r = await auth.signInCoach('x@example.org', '000000', same);
+  // a different mailbox every time: the per-mailbox ceiling on wrong codes must not be what answers here
+  for (let i = 0; i < 20; i++) assert.deepEqual(await auth.signInCoach(`x${i}@example.org`, '000000', same), { wrong: true });
+  const r = await auth.signInCoach('x20@example.org', '000000', same);
   assert.ok(r.retryAfterSec > 0);
+});
+
+test('a coach mailbox takes ten wrong codes an hour from any number of addresses; then even the right code waits', { skip }, async () => {
+  const sent = [];
+  auth.setCoachCodeSender(async (to, code) => { sent.push({ to, code }); });
+  const id = await coach('c-ceiling@example.org');
+  for (let i = 0; i < 10; i++) assert.deepEqual(await auth.signInCoach('c-ceiling@example.org', '000000', `192.0.2.${150 + i}`), { wrong: true });
+  await auth.requestLogin('c-ceiling@example.org', ip());
+  const r = await auth.signInCoach('c-ceiling@example.org', sent.at(-1).code, '192.0.2.170');
+  assert.ok(r.retryAfterSec > 0, JSON.stringify(r));
+  assert.equal((await raw.unsafe(`select count(*)::int as n from sessions where coach_id=${id}`))[0].n, 0);
 });
 
 test('the invitation names the sign-in page and carries no link token', { skip }, async () => {

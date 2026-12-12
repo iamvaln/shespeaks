@@ -347,9 +347,10 @@ else {
   const ip2 = fakeIp();
   const step = hiddenFields((await askCode(`nobody2-${Date.now()}@example.com`, ip2)).asked.text).filter(([n]) => n !== 'email');
   let wrong = 0;
-  for (let i = 1; i <= 20; i++) wrong += /Ce code n’est pas valable/.test((await loginPost('/admin/login', [...step, ['email', email], ['code', '000000']], ip2)).text) ? 1 : 0;
+  // a new address every time: one mailbox takes only ten wrong codes an hour, and that ceiling is not what is checked here
+  for (let i = 1; i <= 20; i++) wrong += /Ce code n’est pas valable/.test((await loginPost('/admin/login', [...step, ['email', `${i}-${email}`], ['code', '000000']], ip2)).text) ? 1 : 0;
   ok(wrong === 20, 'coach login: 20 wrong codes are answered « pas valable »');
-  const limited = await loginPost('/admin/login', [...step, ['email', email], ['code', '000000']], ip2);
+  const limited = await loginPost('/admin/login', [...step, ['email', `21-${email}`], ['code', '000000']], ip2);
   ok(/Trop d’essais/.test(limited.text) && !limited.cookies.length, 'coach login: the 21st code try from the same IP is limited');
 }
 // Starting the form emails a code to the address typed, and reminders and the confirmation follow the address on the profile: at most 3
