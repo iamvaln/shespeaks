@@ -90,39 +90,55 @@ test('a valid code for a mailbox without dossier opens nothing', { skip }, async
   assert.deepEqual(await access.signInCandidate('nodossier@example.org', code, IP), { wrong: true });
 });
 
-const verify = (...ids) => raw.unsafe(`update candidates set email_verified_at = now() at time zone 'utc' where id in (${ids.join(',')})`);
+const verifiedAt = async (id) => (await raw`select email_verified_at from candidates where id = ${id}`)[0].email_verified_at;
 
-test('a correct code verifies every dossier of the mailbox, not only the one it opens', { skip }, async () => {
+test('sessions carry the proof of the mailbox: only a code-opened session has it', { skip }, async () => {
+  const sessions = await import('../../src/lib/sessions.ts');
+  const id = await dossier('s1@example.org');
+  const plain = await sessions.createSession({ subject: 'candidate', candidateId: id });
+  const proven = await sessions.createSession({ subject: 'candidate', candidateId: id }, { mailboxProven: true });
+  assert.equal((await sessions.readSession(plain)).mailboxProven, false);
+  assert.equal((await sessions.readSession(proven)).mailboxProven, true);
+});
+
+test('a code-less dossier on someone else\'s mailbox gains nothing when the owner signs in later', { skip }, async () => {
+  const x = await dossier('a@x.cm'); // made through the form, unproven session
+  const y = await dossier('a@x.cm', finished); // the owner's dossier
+  const cx = { id: x, email: 'a@x.cm' };
+  const code = await codes.issueLoginCode({ purpose: 'candidate', email: 'a@x.cm' });
+  const r = await access.signInCandidate('a@x.cm', code, IP);
+  assert.equal(r.ok, true);
+  // the owner's sign-in marked only the dossier it opened; X's unproven session still lists and switches nothing
+  assert.deepEqual(await access.dossiersOfProven(cx, false), []);
+  assert.equal(await access.switchDossier(x, y, false), false);
+  // the same after the owner (proven) switches into X: X's other, unproven session is still refused
+  assert.equal(await access.switchDossier(r.candidateId, r.candidateId === x ? y : x, true), true);
+  assert.deepEqual(await access.dossiersOfProven(cx, false), []);
+  assert.equal(await access.switchDossier(x, y, false), false);
+});
+
+test('sign-in marks only the dossier it opens as verified', { skip }, async () => {
   const done = await dossier('v1@example.org', finished);
   const open = await dossier('v1@example.org');
   const other = await dossier('v2@example.org');
   const code = await codes.issueLoginCode({ purpose: 'candidate', email: 'v1@example.org' });
-  assert.equal((await access.signInCandidate('v1@example.org', code, IP)).ok, true);
-  const at = async (id) => (await raw`select email_verified_at from candidates where id = ${id}`)[0].email_verified_at;
-  assert.notEqual(await at(open), null);
-  assert.notEqual(await at(done), null);
-  assert.equal(await at(other), null, 'another mailbox is untouched');
+  assert.equal((await access.signInCandidate('v1@example.org', code, IP)).candidateId, open);
+  assert.notEqual(await verifiedAt(open), null);
+  assert.equal(await verifiedAt(done), null);
+  assert.equal(await verifiedAt(other), null);
 });
 
-test('an unverified dossier (made through the form) cannot list or switch to the dossiers of its mailbox', { skip }, async () => {
-  const owner = await dossier('u@x.cm', finished);
-  const stranger = await dossier('u@x.cm');
-  const cand = (id) => ({ id, email: 'u@x.cm', email_verified_at: null });
-  assert.equal(await access.switchDossier(stranger, owner), false);
-  assert.deepEqual(await access.dossiersOfVerified(cand(stranger)), []);
-  await verify(stranger);
-  assert.equal(await access.switchDossier(stranger, owner), true);
-  assert.equal((await access.dossiersOfVerified({ ...cand(stranger), email_verified_at: 'x' })).length, 2);
-});
-
-test('switchDossier: same mailbox only', { skip }, async () => {
-  const a1 = await dossier('a@x.cm');
-  const a2 = await dossier('A+2@x.cm', finished);
-  const b1 = await dossier('b@x.cm');
-  await verify(a1, b1);
-  assert.equal(await access.switchDossier(a1, a2), true);
-  assert.equal(await access.switchDossier(a1, a1), true);
-  assert.equal(await access.switchDossier(a1, b1), false);
-  assert.equal(await access.switchDossier(b1, a2), false);
-  assert.equal(await access.switchDossier(a1, 999999999), false);
+test('a proven session lists and switches within its mailbox, and the destination is marked verified', { skip }, async () => {
+  const a1 = await dossier('p@x.cm');
+  const a2 = await dossier('P+2@x.cm', finished);
+  const b1 = await dossier('q@x.cm');
+  assert.equal((await access.dossiersOfProven({ id: a1, email: 'p@x.cm' }, true)).length, 2);
+  assert.equal(await verifiedAt(a2), null);
+  assert.equal(await access.switchDossier(a1, a2, true), true);
+  assert.notEqual(await verifiedAt(a2), null);
+  assert.equal(await access.switchDossier(a1, a1, true), true);
+  assert.equal(await access.switchDossier(a1, b1, true), false);
+  assert.equal(await access.switchDossier(b1, a2, true), false);
+  assert.equal(await access.switchDossier(a1, 999999999, true), false);
+  assert.equal(await access.switchDossier(a1, a2, false), false, 'unproven');
 });

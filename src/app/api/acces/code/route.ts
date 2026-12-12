@@ -11,6 +11,6 @@ export async function POST(req: NextRequest) {
   const r = await signInCandidate(typeof email === 'string' ? email.slice(0, 254) : '', typeof code === 'string' ? code.slice(0, 20) : '', requestIp(req.headers));
   if ('retryAfterSec' in r) return NextResponse.json({ ok: false, retryAfter: r.retryAfterSec }, { status: 429, headers: { 'retry-after': String(r.retryAfterSec) } });
   if ('wrong' in r) return NextResponse.json({ ok: false }, { status: 400 });
-  await openCandidateSession(r.candidateId);
+  await openCandidateSession(r.candidateId, { mailboxProven: true });
   return NextResponse.json({ ok: true, next: r.next, others: r.others });
 }

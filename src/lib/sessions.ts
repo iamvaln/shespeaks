@@ -11,24 +11,24 @@ export type SessionSubject = { subject: 'candidate'; candidateId: number } | { s
 const hashKey = (raw: string) => crypto.createHash('sha256').update(raw).digest('hex');
 const NOW = "(now() at time zone 'utc')";
 
-/** Opens a session and returns its raw key (the only copy: the database keeps the hash). */
-export async function createSession(s: SessionSubject): Promise<string> {
+/** Opens a session and returns its raw key (the only copy: the database keeps the hash). `mailboxProven`: a correct login code opened it. */
+export async function createSession(s: SessionSubject, opts: { mailboxProven?: boolean } = {}): Promise<string> {
   const raw = crypto.randomBytes(32).toString('base64url');
   await insert(
-    `INSERT INTO sessions (token_hash, subject, candidate_id, coach_id, expires_at)
-     VALUES (?, ?, ?, ?, ${NOW} + (? * interval '1 day'))`,
-    hashKey(raw), s.subject, s.subject === 'candidate' ? s.candidateId : null, s.subject === 'coach' ? s.coachId : null, SESSION_MAX_DAYS,
+    `INSERT INTO sessions (token_hash, subject, candidate_id, coach_id, expires_at, mailbox_proven)
+     VALUES (?, ?, ?, ?, ${NOW} + (? * interval '1 day'), ?)`,
+    hashKey(raw), s.subject, s.subject === 'candidate' ? s.candidateId : null, s.subject === 'coach' ? s.coachId : null, SESSION_MAX_DAYS, opts.mailboxProven ? 'true' : 'false',
   );
   return raw;
 }
 
-type Row = { id: number; subject: 'candidate' | 'coach'; candidate_id: number | null; coach_id: number | null; stale: boolean };
+type Row = { id: number; subject: 'candidate' | 'coach'; candidate_id: number | null; coach_id: number | null; mailbox_proven: boolean; stale: boolean };
 
 /** The live session behind a key, or null (unknown, revoked, idle, past its maximum, or its coach no longer active). */
-export async function readSession(raw: string | undefined): Promise<(SessionSubject & { id: number }) | null> {
+export async function readSession(raw: string | undefined): Promise<(SessionSubject & { id: number; mailboxProven: boolean }) | null> {
   if (!raw) return null;
   const r = await get<Row>(
-    `SELECT s.id, s.subject, s.candidate_id, s.coach_id, s.last_seen_at < ${NOW} - (? * interval '1 minute') AS stale
+    `SELECT s.id, s.subject, s.candidate_id, s.coach_id, s.mailbox_proven, s.last_seen_at < ${NOW} - (? * interval '1 minute') AS stale
      FROM sessions s LEFT JOIN coaches c ON c.id = s.coach_id
      WHERE s.token_hash = ? AND s.revoked_at IS NULL
        AND ${NOW} < s.expires_at
@@ -40,8 +40,8 @@ export async function readSession(raw: string | undefined): Promise<(SessionSubj
   if (!r) return null;
   if (r.stale) await run(`UPDATE sessions SET last_seen_at = ${NOW} WHERE id = ?`, r.id);
   return r.subject === 'coach'
-    ? { id: r.id, subject: 'coach', coachId: r.coach_id as number }
-    : { id: r.id, subject: 'candidate', candidateId: r.candidate_id as number };
+    ? { id: r.id, subject: 'coach', coachId: r.coach_id as number, mailboxProven: false }
+    : { id: r.id, subject: 'candidate', candidateId: r.candidate_id as number, mailboxProven: r.mailbox_proven };
 }
 
 export async function revokeSession(raw: string): Promise<void> {

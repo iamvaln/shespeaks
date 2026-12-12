@@ -12,11 +12,14 @@ export const sessionCookieOptions = cookieOptions();
 const nameOf = cookieName;
 
 // Wrapped in React cache: do not read it back in the same render after open/close, it would still return the earlier answer.
-/** The candidate of this request's session cookie (one lookup per request). */
-export const getCandidateFromSession = cache(async (): Promise<Candidate | undefined> => {
+/** The candidate of this request's session cookie and whether that session proved her mailbox with a code (one lookup per request). */
+export const getCandidateSessionInfo = cache(async (): Promise<{ candidate: Candidate | undefined; mailboxProven: boolean }> => {
   const s = await readSession((await cookies()).get(CANDIDATE_COOKIE)?.value);
-  return s?.subject === 'candidate' ? getCandidate(s.candidateId) : undefined;
+  if (s?.subject !== 'candidate') return { candidate: undefined, mailboxProven: false };
+  return { candidate: await getCandidate(s.candidateId), mailboxProven: s.mailboxProven };
 });
+/** The candidate of this request's session cookie. */
+export const getCandidateFromSession = async (): Promise<Candidate | undefined> => (await getCandidateSessionInfo()).candidate;
 
 async function open(which: CookieKind, raw: string) {
   (await cookies()).set(nameOf(which), raw, sessionCookieOptions);
@@ -28,10 +31,10 @@ async function close(which: CookieKind) {
   jar.set(nameOf(which), '', clearedCookieOptions()); // never jar.delete(): it sends no Secure, which a __Host- cookie needs
 }
 
-export async function openCandidateSession(candidateId: number): Promise<void> {
+export async function openCandidateSession(candidateId: number, opts: { mailboxProven?: boolean } = {}): Promise<void> {
   const current = (await cookies()).get(CANDIDATE_COOKIE)?.value;
   if (current) await revokeSession(current);
-  await open('candidate', await createSession({ subject: 'candidate', candidateId }));
+  await open('candidate', await createSession({ subject: 'candidate', candidateId }, opts));
 }
 export async function openCoachSession(coachId: number): Promise<void> {
   const current = (await cookies()).get(COACH_COOKIE)?.value;

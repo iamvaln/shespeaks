@@ -1,7 +1,7 @@
 import { redirect } from 'next/navigation';
 import type { Metadata } from 'next';
 import { getLocale } from '@/lib/locale';
-import { getCandidateFromSession } from '@/lib/session-cookies';
+import { getCandidateSessionInfo } from '@/lib/session-cookies';
 import { eventLabelFor, eventFor, getAnswers, getPhotos, getSubject } from '@/lib/data';
 import { buildRoadmap } from '@/lib/roadmap';
 import { RoadmapView } from '@/components/RoadmapView';
@@ -12,7 +12,7 @@ import { journeyOf, listProposals } from '@/lib/proposals';
 import { listMessages } from '@/lib/messages';
 import type { SubjectPayload } from '@/lib/journey';
 import { JourneyPanel } from '@/components/JourneyPanel';
-import { dossiersOfVerified } from '@/lib/access';
+import { dossiersOfProven } from '@/lib/access';
 
 export const dynamic = 'force-dynamic';
 export async function generateMetadata(): Promise<Metadata> {
@@ -22,11 +22,11 @@ export async function generateMetadata(): Promise<Metadata> {
 export default async function PlanPage({ searchParams }: { searchParams: Promise<{ done?: string }> }) {
   const sp = await searchParams;
   const locale = await getLocale();
-  const c = await getCandidateFromSession();
+  const { candidate: c, mailboxProven } = await getCandidateSessionInfo();
   if (!c) redirect('/acces');
   if (!c.completed_at || !c.branch) redirect('/interet');
   const d = t(locale).plan;
-  const others = (await dossiersOfVerified(c)).filter((r) => r.id !== c.id).length;
+  const others = (await dossiersOfProven(c, mailboxProven)).filter((r) => r.id !== c.id).length;
   const [answers, sub, photos, ev, j, proposals, messages] = await Promise.all([getAnswers(c.id), getSubject(c.id), getPhotos(c.id), eventFor(c), journeyOf(c.id), listProposals(c.id), listMessages(c.id)]);
   const rm = buildRoadmap({
     answers, branch: c.branch, locale,
