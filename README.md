@@ -3,7 +3,7 @@
 Interest form and coaching platform for women in tech (front office) + coach follow-up space (admin), per
 `SheSpeaks-Specification-plateforme.pdf` and the brand guide. See [`PLAN.md`](PLAN.md) for the build checklist.
 
-- **Front office** (`/`): home → interest form (profile, experience, project, then the two screens of branch A/B/C/D) → confirmation + personalised roadmap, where the speaker photo is added when she prepares her submission. FR/EN, mobile first, no account, autosave at every screen, resume via cookie or emailed link.
+- **Front office** (`/`): home → interest form (profile, experience, project, then the two screens of branch A/B/C/D) → confirmation + personalised roadmap, where the speaker photo is added when she prepares her submission. FR/EN, mobile first, no account, autosave at every screen, resume from any browser by signing in with her email and a one-time code (`/acces`).
 - **Admin** (`/admin`): passwordless coach login, dashboard, candidates list + fiche (answers, topic tracks review, subject, review grid, roadmap preview, status history, notes, photos), DevFest calendar, coaches, settings, email log.
 
 ## Public site
@@ -60,7 +60,7 @@ Contact checks (first form screen): the email is required everywhere; on the **p
 
 If a table is missing at runtime, the error in the Vercel logs says so and tells you to run the migrations (Admin → Paramètres also shows the applied migrations).
 
-**CI** (`.github/workflows/ci.yml`, on every PR and on pushes to `develop`/`main`), against a throwaway Postgres 16: typecheck → unit tests → database tests (migrations, reminders, tracks, AI suggestions) → `db:setup` twice (second run must apply nothing) → production build with the environment check → start the server → smoke test of the four diagnostic branches, photo rules and resume link → cron endpoint auth. A second job builds the Docker images and smoke-tests the container. **Deployments** are `.github/workflows/deploy.yml` (see [docs/deploy-vps.md](docs/deploy-vps.md)). To make CI a merge gate, enable branch protection on `develop`/`main` requiring the *CI* check.
+**CI** (`.github/workflows/ci.yml`, on every PR and on pushes to `develop`/`main`), against a throwaway Postgres 16: typecheck → unit tests → database tests (migrations, reminders, tracks, AI suggestions) → `db:setup` twice (second run must apply nothing) → production build with the environment check → start the server → smoke test of the four diagnostic branches, photo rules, sign-in by email and code (candidates and coaches) → cron endpoint auth. A second job builds the Docker images and smoke-tests the container. **Deployments** are `.github/workflows/deploy.yml` (see [docs/deploy-vps.md](docs/deploy-vps.md)). To make CI a merge gate, enable branch protection on `develop`/`main` requiring the *CI* check.
 
 ## Branches and deployments
 
@@ -78,7 +78,7 @@ One-time setup (repository owner):
 2. Once the cutover is done: Vercel → Project → Settings → Git → **Production Branch**: `vercel-redirect` (never `main`), see the guide.
 3. Optionally protect `main` and `develop` (require the *CI* check).
 
-Previews and production share one database (see *Deploy*), so a migration runs as soon as **any** branch builds: keep migrations additive (add first, remove in a later migration).
+Preprod and production each have their own Postgres container on the VPS (see *Deploy*). A push to `develop` migrates the preprod database; a `v*` tag runs the `migrate` service on the production database before `up -d` starts the new code, so for a moment the **previous** release runs on the new schema. Keep migrations additive: a column or table the code stops reading is dropped in a migration of a **later** release than the code that stops reading it (e.g. `0024_token_nullable.sql`, then `0025_drop_plaintext_tokens.sql`).
 
 ## Coach login: rate limits
 
@@ -143,7 +143,7 @@ After the diagnostic, the coach and the candidate go through a short series of e
 
 The Settings page (coach space) holds the dates shared by every candidate: the last day to send an interest (`interest_deadline`), the internal submission date, the rehearsal day (`rehearsal_date`, with a free note `rehearsal_info`) and the switch for the calendar reminders. Empty = not set (no closing). Warnings (never blocking) point at dates that leave less than 14 days of preparation.
 
-- **Closing**: the deadline day is open all day (Douala time, UTC+1); the next day no new dossier starts and no unfinished one is sent, unless the coach opens the fiche of an unfinished dossier and uses « Admettre malgré la clôture ». The form, the resume links and the home page say so.
+- **Closing**: the deadline day is open all day (Douala time, UTC+1); the next day no new dossier starts and no unfinished one is sent, unless the coach opens the fiche of an unfinished dossier and uses « Admettre malgré la clôture ». The form, the sign-in page and the home page say so.
 - **Events offered**: only events with a real date that is still ahead (and after the rehearsal day when it is set). « Autre » is no longer offered; an existing dossier keeps its value. Dossiers already on « Autre » or on an event without a date can be listed with:
 
   ```sql
@@ -194,12 +194,13 @@ How sending behaves: confirmations/notifications are sent **after** the response
 
 | Event | To | Content |
 |---|---|---|
-| Candidate leaves her email on the profile screen | candidate | welcome + personal resume link |
+| Candidate confirms her email with the code (dossier created) | candidate | welcome + link to the sign-in page (`/acces`, no personal link) |
 | **Diagnostic completed** | **candidate** | confirmation of reception + roadmap link (her language) |
 | **Diagnostic completed** | **assigned coach + extra notification emails** | name, city, starting point, subject, contacts, direct link to the fiche |
-| **Unfinished diagnostic** (default: after 24 h, then every 48 h, max 2) | **candidate** (if she gave an email) | reminder with resume link and progress |
+| Candidate signs in (`/acces`) or confirms her email on « Ton profil » | candidate | one-time code (10 min) |
+| **Unfinished diagnostic** (default: after 24 h, then every 48 h, max 2) | **candidate** (if she gave an email) | reminder with the sign-in page link and progress |
 | **Unfinished diagnostic** (same trigger) | **coach + extra notification emails** | digest of stalled candidates with WhatsApp numbers (works even without candidate email) |
-| **Closing of the form** (J-3, J-1 before the last day to send an interest) | **candidate** with an unfinished form | days left, resume link (`calendar_closing`) |
+| **Closing of the form** (J-3, J-1 before the last day to send an interest) | **candidate** with an unfinished form | days left, sign-in page link (`calendar_closing`) |
 | **Exchange to finish** (J-7, J-3, J-1 before the internal date) | **candidate** whose turn it is | what her coach waits for, link to her space (`calendar_exchange`) |
 | **Submission** (J-7, J-3, J-1, the day itself) | **candidate** whose subject is approved and photo validated | the date to submit by, where, link (`calendar_submit`) |
 | Coach login / invitation | coach | one-time code (10 min) |

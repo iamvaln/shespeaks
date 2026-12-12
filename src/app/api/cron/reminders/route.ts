@@ -5,8 +5,8 @@ import { purgeAccess } from '@/lib/login-codes';
 
 export const dynamic = 'force-dynamic';
 
-// Drive the reminder engine from an external cron if you disable the in-process scheduler:
-//   curl -H "Authorization: Bearer $CRON_SECRET" https://your-site/api/cron/reminders
+// The reminder run, called once a day by the `cron` service of the Docker stack (there is no scheduler inside the app); any scheduler can:
+//   curl -X POST -H "Authorization: Bearer $CRON_SECRET" https://your-site/api/cron/reminders
 async function handle(req: NextRequest) {
   const secret = process.env.CRON_SECRET;
   const auth = req.headers.get('authorization') ?? '';
