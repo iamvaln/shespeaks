@@ -1,5 +1,5 @@
 // Email sending via Resend (https://resend.com), or logged-only when RESEND_API_KEY is not set, + bilingual templates.
-import { logText } from './maillog.ts';
+import { logText, logSubject } from './maillog.ts';
 import crypto from 'node:crypto';
 import { after } from 'next/server.js';
 import { get, run } from './db.ts';
@@ -82,10 +82,11 @@ export async function sendMail(m: Mail): Promise<'sent' | 'logged' | 'failed'> {
       console.error('[mail] failed', m.kind, m.to, error);
     }
   } else {
+    // Local development only (no mail provider): the raw message, code included, is how a developer reads the code. email_log below never has it.
     console.log(`[mail:logged] ${m.kind} → ${m.to}\n  ${m.subject}\n  ${logText(m).split('\n').join('\n  ')}`);
   }
   try {
-    await run('INSERT INTO email_log (kind,to_addr,subject,body_text,status,error,candidate_id,provider_id) VALUES (?,?,?,?,?,?,?,?)', m.kind, m.to, m.subject, logText(m), status, error, m.candidateId ?? null, providerId);
+    await run('INSERT INTO email_log (kind,to_addr,subject,body_text,status,error,candidate_id,provider_id) VALUES (?,?,?,?,?,?,?,?)', m.kind, m.to, logSubject(m), logText(m), status, error, m.candidateId ?? null, providerId);
   } catch (e) {
     console.error('[mail] could not write email_log', e);
   }
@@ -423,6 +424,22 @@ export function coachStalledDigest(recipientName: string, items: StalledItem[], 
     cta: { label: 'Voir les candidates en cours', url: `${appUrl()}/admin/candidates?status=en_cours` },
     footer: 'SheSpeaks · espace coach',
   });
+}
+
+/** The 6-digit code that opens a space (candidate) or the coach space: typed on the page where it was asked, never a link. */
+export function loginCodeEmail(code: string, loc: Locale, who: 'candidate' | 'coach'): Built {
+  const footer = who === 'coach' ? 'SheSpeaks · espace coach' : undefined;
+  return loc === 'fr'
+    ? build(who === 'coach' ? `Ton code de connexion SheSpeaks : ${code}` : `Ton code SheSpeaks : ${code}`, {
+      heading: code,
+      paragraphs: ['Tape ce code sur la page où tu l’as demandé. Il est valable 10 minutes et ne sert qu’une fois.', 'Si tu n’as rien demandé, ignore cet email.'],
+      footer,
+    })
+    : build(who === 'coach' ? `Your SheSpeaks login code: ${code}` : `Your SheSpeaks code: ${code}`, {
+      heading: code,
+      paragraphs: ['Type this code on the page where you asked for it. It is valid for 10 minutes and works only once.', 'If you didn’t ask for it, ignore this email.'],
+      footer: who === 'coach' ? 'SheSpeaks · coach space' : undefined,
+    });
 }
 
 export function coachLogin(name: string, url: string): Built {
