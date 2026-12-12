@@ -48,6 +48,7 @@ export default async function TalkPage({ params }: { params: Promise<{ slug: str
               <p className="tk-talk-who"><strong>{talk.name}</strong>{talk.tagline ? <span lang={talk.lang.tagline ?? undefined}> · {talk.tagline}</span> : null}</p>
             </div>
           </header>
+          {talk.quote && <blockquote className="tk-pull"><p lang={talk.lang.quote ?? undefined}>{talk.quote}</p></blockquote>}
           {talk.summary && (
             <section aria-labelledby="h-summary"><h2 id="h-summary" className="tk-h3">{d.summary}</h2><p className="tk-text" lang={talk.lang.summary ?? undefined}>{talk.summary}</p></section>
           )}

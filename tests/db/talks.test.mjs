@@ -52,7 +52,7 @@ async function candidate({ status = 'jour_j', city = 'yaounde', state = 'retenue
   await raw`insert into subjects (candidate_id, title, abstract, application_state) values (${id}, ${title}, ${abstract}, ${state})`;
   return id;
 }
-const fields = (over = {}) => ({ published: true, public_name: 'Sandra Macheu', tagline_fr: 'Étudiante', tagline_en: 'Student', summary_fr: 'Résumé public', summary_en: '', testimonial_fr: 'Une belle expérience.', testimonial_en: '', ...over });
+const fields = (over = {}) => ({ published: true, public_name: 'Sandra Macheu', tagline_fr: 'Étudiante', tagline_en: 'Student', summary_fr: 'Résumé public', summary_en: '', testimonial_fr: 'Une belle expérience.', testimonial_en: '', quote_fr: 'Une phrase forte.', quote_en: '', on_home: false, ...over });
 const clean = async () => { await raw`delete from talks`; await raw`delete from subjects`; await raw`delete from candidates`; };
 
 test('figures: none while nobody is on stage, then the same numbers as the pure rule', { skip }, async () => {
@@ -149,14 +149,63 @@ test('public talks: most recent event first; texts in the asked language, else t
   assert.equal((await talks.publicTalks('en'))[1].tagline, 'Student');
 });
 
-test('home testimonials: published talks with a testimonial, at most three', { skip }, async () => {
+test('home testimonials: only the talks the coach put on the home page, the others stay in Talks', { skip }, async () => {
   await clean();
-  for (const n of ['A', 'B', 'C', 'D']) await talks.saveTalk(await candidate({ name: n }), fields({ public_name: n }));
-  await talks.saveTalk(await candidate({ name: 'Silent' }), fields({ public_name: 'Silent', testimonial_fr: '', testimonial_en: '' }));
+  for (const n of ['A', 'B']) await talks.saveTalk(await candidate({ name: n }), fields({ public_name: n, on_home: true }));
+  await talks.saveTalk(await candidate({ name: 'Quoted' }), fields({ public_name: 'Quoted' }));
   const home = await talks.homeTestimonials('fr');
-  assert.equal(home.length, 3);
-  assert.ok(home.every((t) => t.testimonial && t.name !== 'Silent'));
-  assert.equal((await talks.publicTalks('fr')).length, 5, 'the silent one is still listed in Talks');
+  assert.deepEqual(home.map((t) => t.name).sort(), ['A', 'B']);
+  assert.ok(home.every((t) => t.quote === 'Une phrase forte.'));
+  assert.equal((await talks.publicTalks('fr')).length, 3, 'the one off the home page is still listed in Talks');
+});
+
+test('home page: three talks at most; a fourth is refused, naming the three, until one leaves', { skip }, async () => {
+  await clean();
+  const ids = [];
+  for (const n of ['A', 'B', 'C', 'D']) ids.push(await candidate({ name: n }));
+  for (const [i, n] of ['A', 'B', 'C'].entries()) assert.equal((await talks.saveTalk(ids[i], fields({ public_name: n, on_home: true }))).ok, true);
+  const r = await talks.saveTalk(ids[3], fields({ public_name: 'D', on_home: true }));
+  assert.equal(r.ok, false);
+  assert.match(r.msg, /A.*B.*C/s);
+  assert.equal(await talks.hasTalk(ids[3]), false, 'nothing saved');
+  assert.equal((await talks.saveTalk(ids[0], fields({ public_name: 'A', on_home: true, tagline_fr: 'Changée' }))).ok, true, 'one already there can be saved again');
+  await talks.saveTalk(ids[0], fields({ public_name: 'A', on_home: false }));
+  assert.equal((await talks.saveTalk(ids[3], fields({ public_name: 'D', on_home: true }))).ok, true);
+});
+
+test('home page: refused without a quote; an unpublished talk leaves it', { skip }, async () => {
+  await clean();
+  const id = await candidate();
+  const r = await talks.saveTalk(id, fields({ on_home: true, quote_fr: '', quote_en: '' }));
+  assert.equal(r.ok, false);
+  assert.match(r.msg, /citation/i);
+  const { talkId } = await talks.saveTalk(id, fields({ on_home: true }));
+  await talks.saveTalk(id, fields({ on_home: true, published: false }));
+  assert.equal((await raw`select on_home from talks where id = ${talkId}`)[0].on_home, 0, 'an unpublished talk does not keep a home slot');
+});
+
+test('the talk page has her quote too', { skip }, async () => {
+  await clean();
+  const { talkId } = await talks.saveTalk(await candidate(), fields());
+  assert.equal((await talks.publicTalk(talkId, 'fr')).quote, 'Une phrase forte.');
+});
+
+test('home quote: in the asked language, else the other one, with its lang', { skip }, async () => {
+  await clean();
+  await talks.saveTalk(await candidate(), fields({ quote_fr: '', quote_en: 'A strong line.', on_home: true }));
+  const [t] = await talks.homeTestimonials('fr');
+  assert.equal(t.quote, 'A strong line.');
+  assert.equal(t.lang.quote, 'en');
+});
+
+test('home quote: refused over 240 characters, nothing saved', { skip }, async () => {
+  await clean();
+  const id = await candidate();
+  const r = await talks.saveTalk(id, fields({ quote_fr: 'x'.repeat(241) }));
+  assert.equal(r.ok, false);
+  assert.match(r.msg, /240/);
+  assert.equal(await talks.hasTalk(id), false);
+  assert.equal((await talks.saveTalk(id, fields({ quote_fr: 'x'.repeat(240) }))).ok, true);
 });
 
 test('publicTalk in English for the talk page; null for an unpublished talk', { skip }, async () => {
@@ -212,5 +261,5 @@ test('public talks say in which language each text is shown, the title in the la
   const id = await candidate({ lang: 'en', title: 'Cloud security' });
   const { talkId } = await talks.saveTalk(id, fields({ testimonial_fr: '', testimonial_en: 'Great.', summary_fr: 'Résumé', summary_en: '' }));
   const t = await talks.publicTalk(talkId, 'fr');
-  assert.deepEqual(t.lang, { title: 'en', tagline: 'fr', summary: 'fr', testimonial: 'en' });
+  assert.deepEqual(t.lang, { title: 'en', tagline: 'fr', summary: 'fr', testimonial: 'en', quote: 'fr' });
 });

@@ -242,15 +242,16 @@
 }
 
 /* ---------------------------------------------------------------- testimonials */
-.lp-voices-list { list-style: none; margin: 20px 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 20px; }
+.lp-voices-list { list-style: none; margin: 20px 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: 20px; }
+@media (min-width: 1000px) { .lp-voices-list { grid-template-columns: repeat(3, 1fr); } } /* one or two cards keep a card's width */
 .lp-voice-link { display: flex; flex-direction: column; justify-content: space-between; gap: 18px; height: 100%; padding: 24px; border: 1px solid var(--lp-line); border-radius: 16px; background: #fff; color: var(--lp-navy); text-decoration: none; }
 .lp-voice-link:hover { border-color: var(--lp-orange); }
 .lp-voice blockquote { margin: 0; }
-.lp-voice blockquote p { margin: 0; font-size: 16px; line-height: 1.55; display: -webkit-box; -webkit-line-clamp: 6; -webkit-box-orient: vertical; overflow: hidden; }
+.lp-voice blockquote p { margin: 0; font-size: 19px; line-height: 1.5; font-weight: 600; text-wrap: pretty; }
 .lp-voice blockquote p::before { content: '«\202F'; color: var(--lp-orange); font-weight: 800; }
 .lp-voice blockquote p::after { content: '\202F»'; color: var(--lp-orange); font-weight: 800; }
 .lp-voice-who { display: flex; gap: 12px; align-items: center; }
-.lp-voice-who img, .lp-voice-ph { flex: none; width: 56px; height: 56px; border-radius: 50%; object-fit: cover; object-position: 50% 25%; background: var(--lp-bubble); }
+.lp-voice-who img, .lp-voice-ph { flex: none; width: 80px; height: 80px; border-radius: 50%; object-fit: cover; object-position: 50% 25%; background: var(--lp-bubble); }
 .lp-voice-who > span { display: grid; gap: 2px; font-size: 14px; color: var(--lp-soft); }
 .lp-voice-who strong { font-size: 15px; color: var(--lp-navy); }
 .lp-voice-ev { color: var(--lp-orange-ink); font-weight: 600; }
