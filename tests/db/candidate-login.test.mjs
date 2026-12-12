@@ -142,3 +142,20 @@ test('a proven session lists and switches within its mailbox, and the destinatio
   assert.equal(await access.switchDossier(a1, 999999999, true), false);
   assert.equal(await access.switchDossier(a1, a2, false), false, 'unproven');
 });
+
+test('end to end: the session a correct code opens is proven and lists the sibling dossier', { skip }, async () => {
+  const sessions = await import('../../src/lib/sessions.ts');
+  const done = await dossier('e2e@example.org', finished);
+  const open = await dossier('e2e@example.org');
+  const code = await codes.issueLoginCode({ purpose: 'candidate', email: 'e2e@example.org' });
+  const r = await access.signInCandidate('e2e@example.org', code, IP);
+  assert.equal(r.candidateId, open);
+  // what POST /api/acces/code does with the result
+  const key = await sessions.createSession({ subject: 'candidate', candidateId: r.candidateId }, { mailboxProven: true });
+  const s = await sessions.readSession(key);
+  assert.equal(s.mailboxProven, true);
+  assert.deepEqual((await access.dossiersOfProven({ id: s.candidateId, email: 'e2e@example.org' }, s.mailboxProven)).map((x) => x.id).sort(), [done, open].sort());
+  assert.equal(await access.switchDossier(s.candidateId, done, s.mailboxProven), true);
+  const unproven = await sessions.readSession(await sessions.createSession({ subject: 'candidate', candidateId: open }));
+  assert.equal(unproven.mailboxProven, false);
+});

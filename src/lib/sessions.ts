@@ -16,8 +16,8 @@ export async function createSession(s: SessionSubject, opts: { mailboxProven?: b
   const raw = crypto.randomBytes(32).toString('base64url');
   await insert(
     `INSERT INTO sessions (token_hash, subject, candidate_id, coach_id, expires_at, mailbox_proven)
-     VALUES (?, ?, ?, ?, ${NOW} + (? * interval '1 day'), ?)`,
-    hashKey(raw), s.subject, s.subject === 'candidate' ? s.candidateId : null, s.subject === 'coach' ? s.coachId : null, SESSION_MAX_DAYS, opts.mailboxProven ? 'true' : 'false',
+     VALUES (?, ?, ?, ?, ${NOW} + (? * interval '1 day'), ${opts.mailboxProven ? 'true' : 'false'})`, // a constant literal: a string parameter would reach a boolean column as 'f'
+    hashKey(raw), s.subject, s.subject === 'candidate' ? s.candidateId : null, s.subject === 'coach' ? s.coachId : null, SESSION_MAX_DAYS,
   );
   return raw;
 }
