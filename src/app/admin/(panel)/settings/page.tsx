@@ -7,7 +7,7 @@ import { dayOf, todayIso } from '@/lib/dates';
 import { mailConfigured } from '@/lib/mail';
 import { checkEnv } from '@/lib/env';
 import { all } from '@/lib/db';
-import { recoverStuckAction, saveSettingsAction } from '../../actions';
+import { deleteDomainRuleAction, recoverStuckAction, saveDomainRuleAction, saveSettingsAction } from '../../actions';
 
 export const dynamic = 'force-dynamic';
 
@@ -24,6 +24,7 @@ export default async function Settings({ searchParams }: { searchParams: Promise
     migrations = null; // table absent: migrations were never run through the tracked runner
   }
   const stuck = await all<{ id: number; name: string | null; email: string | null; last_activity_at: string }>(`SELECT id, name, email, last_activity_at FROM candidates WHERE current_screen='done' AND completed_at IS NULL ORDER BY id`);
+  const domainRules = await all<{ id: number; domain: string; kind: 'block' | 'allow'; reason: string | null; created_at: string; coach_name: string | null }>(`SELECT r.id, r.domain, r.kind, r.reason, r.created_at, c.name AS coach_name FROM email_domain_rules r LEFT JOIN coaches c ON c.id = r.created_by ORDER BY r.domain`);
   const issues = checkEnv(process.env, { production: process.env.NODE_ENV === 'production' });
   const v = {
     notification_email: await getSetting('notification_email'), reminders_enabled: await getSetting('reminders_enabled'),
@@ -78,6 +79,30 @@ export default async function Settings({ searchParams }: { searchParams: Promise
           <form action={recoverStuckAction}><button className="a-btn">Finaliser les dossiers bloqués ({stuck.length})</button></form>
         </section>
       )}
+
+      <section id="domaines" className="a-card a-stack" aria-labelledby="h-domaines">
+        <h2 id="h-domaines" className="a-h2">Domaines email</h2>
+        <p className="a-muted" style={{ margin: 0 }}>Les adresses jetables connues sont déjà refusées à la création d’un dossier et au changement d’adresse. Ici, tu ajoutes un domaine à bloquer, ou une exception à autoriser (elle l’emporte sur la liste des adresses jetables). Une règle vaut aussi pour les sous-domaines. Elle ne touche jamais la connexion à un dossier ou à un compte existant.</p>
+        {domainRules.length === 0 ? (
+          <p className="a-muted" style={{ margin: 0 }}>Aucune règle ajoutée.</p>
+        ) : (
+          <ul className="a-issues" aria-label="Règles de domaines">
+            {domainRules.map((r) => (
+              <li key={r.id}>
+                <span className={`a-pill ${r.kind === 'block' ? 'is-red' : 'is-green'}`}>{r.kind === 'block' ? 'Bloqué' : 'Autorisé'}</span>
+                <div style={{ minWidth: 0, flex: 1 }}><strong className="a-code">{r.domain}</strong><div className="a-muted">{[r.reason, `ajouté le ${(dayOf(r.created_at) ?? '').split('-').reverse().join('/')}`, r.coach_name].filter(Boolean).join(' · ')}</div></div>
+                <form action={deleteDomainRuleAction}><input type="hidden" name="id" value={r.id} /><button className="a-btn" aria-label={`Supprimer la règle ${r.domain}`}>Supprimer</button></form>
+              </li>
+            ))}
+          </ul>
+        )}
+        <form action={saveDomainRuleAction} className="a-grid-3" style={{ alignItems: 'end' }}>
+          <label className="a-label">Domaine<input className="a-input" name="domain" required placeholder="exemple.org" autoCapitalize="none" spellCheck={false} /></label>
+          <label className="a-label">Règle<select className="a-input" name="kind" defaultValue="block"><option value="block">Bloquer</option><option value="allow">Autoriser (exception)</option></select></label>
+          <label className="a-label">Raison (facultatif)<input className="a-input" name="reason" maxLength={200} /></label>
+          <div><button className="a-btn">Ajouter la règle</button></div>
+        </form>
+      </section>
 
       <form action={saveSettingsAction} className="a-stack" style={{ gap: 20 }}>
         <section className="a-card a-stack">

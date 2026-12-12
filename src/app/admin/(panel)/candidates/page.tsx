@@ -11,6 +11,7 @@ import { BRANCH_SHORT, elapsed, one, pageList, statusTone } from '@/lib/admin-fo
 import { WAITING_SR } from '@/lib/journey';
 import { AutoSubmitForm } from '@/components/AutoSubmitForm';
 import { CurrentIntoView } from '@/components/CurrentIntoView';
+import { domainOf, disposableDomains, loadDomainRules, pureDomainVerdict } from '@/lib/email-domains';
 import { Icon } from '@/components/admin-icons';
 
 type SP = Record<'q' | 'event' | 'status' | 'coach' | 'start' | 'mentor' | 'order' | 'page' | 'msg', string | string[] | undefined>;
@@ -37,6 +38,9 @@ export default async function Candidates({ searchParams }: { searchParams: Promi
   const sp = { q: one(raw.q), event: one(raw.event), status: one(raw.status), coach: one(raw.coach), start: one(raw.start), mentor: one(raw.mentor), order: one(raw.order), page: one(raw.page), msg: one(raw.msg) };
   const all = await candidateRows();
   const coaches = await listCoaches();
+  const domainRules = await loadDomainRules(); // once per render: the verdict per row is pure
+  const disposable = disposableDomains();
+  const blockedDomain = (email: string | null) => !!email && pureDomainVerdict(domainOf(email), domainRules, disposable) === 'refused';
   const now = new Date();
   const events = [...new Set(all.map((r) => r.event_label))].sort();
   const q = norm(sp.q);
@@ -148,6 +152,7 @@ export default async function Candidates({ searchParams }: { searchParams: Promi
                     <span style={{ minWidth: 0 }}>
                       <Link href={`/admin/candidates/${r.id}`} className="a-name a-stretch">{r.name}</Link>
                       <span className="a-sub">{r.role}</span>
+                      {blockedDomain(r.email) && <span className="a-pill is-red" style={{ marginTop: 4 }} title="Le domaine de son adresse email est refusé (jetable ou bloqué)">Domaine bloqué</span>}
                       <span className="a-sub a-only-s">{r.event_label}{r.branch ? ` · ${BRANCH_SHORT[r.branch]}` : ''}</span>
                       {(r.branch || r.topic) && <span className="a-sub a-m-only">{[r.branch ? BRANCH_SHORT[r.branch] : '', r.topic].filter(Boolean).join(' · ')}</span>}
                     </span>
