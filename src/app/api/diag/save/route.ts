@@ -10,7 +10,9 @@ export const dynamic = 'force-dynamic';
 export async function POST(req: NextRequest) {
   let body: { screen?: string; values?: Answers; startNew?: boolean };
   try {
-    body = await req.json();
+    const raw = await req.text();
+    if (raw.length > 100_000) return NextResponse.json({ ok: false, errors: {}, fatal: 'bad_request' }, { status: 413 });
+    body = JSON.parse(raw);
   } catch {
     return NextResponse.json({ ok: false, errors: {}, fatal: 'bad_request' }, { status: 400 });
   }

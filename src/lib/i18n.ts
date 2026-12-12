@@ -202,6 +202,8 @@ const fr = {
     code: {
       title: 'Confirme ton email',
       intro: (email: string): string => `On vient d’envoyer un code à 6 chiffres à ${email}. Tape-le ici : ton dossier est créé à ce moment-là. Pense à regarder tes courriers indésirables.`,
+      introChange: (email: string): string => `On vient d’envoyer un code à 6 chiffres à ${email}. Tape-le ici : cette nouvelle adresse est enregistrée à ce moment-là. Pense à regarder tes courriers indésirables.`,
+      confirm: 'Confirmer',
       wrongAddress: 'Changer d’adresse',
       chooseTitle: 'Cette adresse a déjà un dossier terminé',
       chooseIntro: 'Tu peux ouvrir ton espace, ou commencer un nouveau parcours pour un autre événement.',
@@ -608,6 +610,8 @@ const en: Dict = {
     code: {
       title: 'Confirm your email',
       intro: (email: string) => `We have just sent a 6-digit code to ${email}. Type it here: your dossier is created at that moment. Check your spam folder too.`,
+      introChange: (email: string) => `We have just sent a 6-digit code to ${email}. Type it here: this new address is saved at that moment. Check your spam folder too.`,
+      confirm: 'Confirm',
       wrongAddress: 'Use another address',
       chooseTitle: 'This address already has a finished dossier',
       chooseIntro: 'You can open your space, or start a new journey for another event.',

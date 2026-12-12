@@ -108,7 +108,10 @@ async function saveScreen(session: Candidate | undefined, screenId: string, valu
     // a change needs no new cookie, so it has its own ceilings, charged before the mailbox so a refusal there spares the target's allowance
     if (c && !(await checkChangeRate(ip, c.id)).ok) return { ok: false, errors: {}, fatal: 'rate_limited' };
     if (!(await checkCreateEmail(newEmail)).ok) return { ok: false, errors: {}, fatal: 'email_rate_limited' };
-    const pending: PendingProfile = { answers: values, locale: ui, startNew, ...(c ? { change: true, candidateId: c.id } : {}) };
+    // only what the profile screen asks, as saved later: whatever else a client sent never reaches the table
+    const kept: Answers = {};
+    for (const q of visibleQuestions(screen, merged)) if (merged[q.code] !== undefined) kept[q.code] = merged[q.code];
+    const pending: PendingProfile = { answers: kept, locale: ui, startNew, ...(c ? { change: true, candidateId: c.id } : {}) };
     const code = await issueLoginCode({ purpose: 'candidate', email: newEmail, payload: pending });
     await sendCandidateCode(newEmail, ui, code);
     // `devCode` only under `next dev` (same rule as /api/acces): a developer without a mail provider, and the browser check, can type it
@@ -343,11 +346,21 @@ export async function completeProfileWithCode(email: string, code: string, ip: s
     const rows = await journeysOf(to);
     return rows.length > 0 && rows.every((r) => !!r.completed_at);
   };
-  const v = await verifyLoginCode({ purpose: 'candidate', email: to, code, ip, keep: needsChoice });
+  // verifyLoginCode asks `keep` only while tries remain: when it was not asked, the code is spent (its 5th try)
+  let asked = false; let kept = false;
+  const v = await verifyLoginCode({ purpose: 'candidate', email: to, code, ip, keep: async (p) => { asked = true; kept = await needsChoice(p); return kept; } });
   if (!('ok' in v)) return v;
   const pending = asPending(v.payload);
   if (!pending) return { wrong: true };
-  if (await needsChoice(pending)) return { choose: true };
+  if (await needsChoice(pending)) {
+    if (asked && kept) return { choose: true };
+    // the code was spent by its last try: a choice could not use it, so she gets her most recent dossier, as /acces would give it
+    const rows = await journeysOf(to);
+    const last = rows[0];
+    if (!last) return { wrong: true };
+    await run(`UPDATE candidates SET email_verified_at=(now() at time zone 'utc') WHERE id=? AND email_verified_at IS NULL`, last.id);
+    return { ok: true, candidateId: last.id, next: 'done' };
+  }
 
   let target: Candidate | undefined;
   if (pending.change) {

@@ -141,3 +141,33 @@ test('no code-less path: createCandidate is only reached through the code', { sk
   for (const s of [undefined]) await diag.submitScreen(s, 'profile', profile(box), 'fr', ip, true);
   assert.equal(await count('candidates'), before);
 });
+
+test('only the profile answers are stored while the code is pending', { skip }, async () => {
+  const { box, ip } = fresh();
+  await diag.submitScreen(undefined, 'profile', profile(box, { D6: 'A', evil: 'x'.repeat(500), P2o: 'hidden' }), 'fr', ip);
+  const [row] = await raw`select payload from login_codes where used_at is null order by id desc limit 1`;
+  const keys = Object.keys(row.payload.answers).sort();
+  assert.deepEqual(keys, ['P1', 'P2', 'P3', 'P4', 'P6', 'P7']);
+});
+
+test('a correct code on its last try with only finished dossiers opens the latest dossier instead of a dead-end choice', { skip }, async () => {
+  const { box, ip } = fresh();
+  const [fin] = await raw`insert into candidates (token, name, email, city, status, completed_at) values (${'t-' + box}, 'Finie', ${box + '@example.org'}, 'douala', 'termine', now() at time zone 'utc') returning id`;
+  await diag.submitScreen(undefined, 'profile', profile(box), 'fr', ip);
+  const code = lastCode();
+  const bad = code === '000000' ? '111111' : '000000';
+  for (let i = 0; i < 4; i++) assert.equal((await diag.completeProfileWithCode(`${box}@example.org`, bad, ip, false)).wrong, true);
+  const r = await diag.completeProfileWithCode(`${box}@example.org`, code, ip, false);
+  assert.equal(r.ok, true, JSON.stringify(r)); assert.equal(r.candidateId, fin.id);
+});
+
+test('a sign-in code typed in the form is wrong, costs one try and still works on /acces', { skip }, async () => {
+  const { box, ip } = fresh();
+  await raw`insert into candidates (token, name, email, city, status) values (${'t-' + box}, 'Elle', ${box + '@example.org'}, 'douala', 'en_cours')`;
+  const login = await import('../../src/lib/login-codes.ts');
+  const code = await login.issueLoginCode({ purpose: 'candidate', email: `${box}@example.org` });
+  assert.equal((await diag.completeProfileWithCode(`${box}@example.org`, code, ip, false)).wrong, true);
+  const [row] = await raw`select attempts, used_at from login_codes where mailbox = ${box + '@example.org'} order by id desc limit 1`;
+  assert.equal(row.attempts, 1); assert.equal(row.used_at, null);
+  assert.equal((await access.signInCandidate(`${box}@example.org`, code, ip)).ok, true);
+});

@@ -1,7 +1,7 @@
 'use client';
 import { useState } from 'react';
 
-type D = { codeLabel: string; codeSubmit: string; codeWrong: string; codeResend: string; codeResent: string; limited: string; retry: string };
+type D = { codeLabel: string; codeSubmit: string; codeWrong: string; codeResend: string; codeResent: string; limited: string; retry: string; codeFatal?: string; codeClosed?: string };
 
 /** The form's code step (end of « Ton profil »): the code creates, opens or updates her dossier; `resend` sends the answers again for a new code. */
 export type FormCode = {
@@ -23,11 +23,12 @@ export function ResumeCode({ email, d, form }: { email: string; d: D; form?: For
         setBusy(true); setMsg(null);
         const code = String(new FormData(e.currentTarget).get('code') ?? '');
         const r = await fetch(form ? '/api/diag/verify' : '/api/acces/code', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email, code }) }).catch(() => null);
-        const j = (await r?.json().catch(() => null)) as { ok?: boolean; next?: string; others?: number; choose?: boolean } | null;
+        const j = (await r?.json().catch(() => null)) as { ok?: boolean; next?: string; others?: number; choose?: boolean; fatal?: string } | null;
         if (form && j?.choose) { form.onChoose(code); return; }
         if (form && r?.ok && j?.ok) { form.onDone(); return; }
         if (!form && r?.ok && j?.ok && j.next) { window.location.assign(j.others ? '/acces/dossier' : j.next); return; } // several dossiers: she chooses
         setBusy(false);
+        if (form && j?.fatal) { setMsg({ text: j.fatal === 'closed' ? (d.codeClosed ?? d.retry) : (d.codeFatal ?? d.retry), ok: false }); return; } // the code was right, something else stopped the save
         setMsg({ text: r?.status === 429 ? d.limited : r && r.status < 500 ? d.codeWrong : d.retry, ok: false });
       }}>
         <label className="field">{d.codeLabel}

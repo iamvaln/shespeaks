@@ -171,7 +171,7 @@ export function Wizard({ init, locale }: { init: WizardInit; locale: Locale }) {
   return (
     <div className="form-shell">
       <div className="container form-container">
-        {idx === 0 && <p className="label-s"><Link href="/acces">{t(locale).access.link}</Link></p>}
+        {idx === 0 && !awaitingCode && <p className="label-s"><Link href="/acces">{t(locale).access.link}</Link></p>}
         <div className="progress" role="group" aria-label={d.screenOf(idx + 1, total)}>
           <p className="label-s muted">{d.screenOf(idx + 1, total)}</p>
           <div className="progress-bar" role="progressbar" aria-label={d.screenOf(idx + 1, total)} aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct} aria-valuetext={d.screenOf(idx + 1, total)}><div style={{ width: `${pct}%` }} /></div>
@@ -190,8 +190,8 @@ export function Wizard({ init, locale }: { init: WizardInit; locale: Locale }) {
         ) : awaitingCode ? (
           <section className="form-card stack" aria-labelledby="code-title">
             <h1 id="code-title" className="form-title" ref={head} tabIndex={-1}>{d.code.title}</h1>
-            <p>{d.code.intro(awaitingCode.email)}</p>
-            <ResumeCode email={awaitingCode.email} d={t(locale).access} form={{ resend: resendCode, onDone: codeDone, onChoose: (code) => setChoice({ code }) }} />
+            <p>{(init.candidate ? d.code.introChange : d.code.intro)(awaitingCode.email)}</p>
+            <ResumeCode email={awaitingCode.email} d={{ ...t(locale).access, codeSubmit: d.code.confirm, codeFatal: d.fatal.other, codeClosed: t(locale).closed.title }} form={{ resend: resendCode, onDone: codeDone, onChoose: (code) => setChoice({ code }) }} />
             <div className="row" style={{ gap: 12, flexWrap: 'wrap' }}>
               <button type="button" className="btn btn-ghost" onClick={() => { forgetPending(); setAwaitingCode(null); }}>{d.code.wrongAddress}</button>
             </div>
