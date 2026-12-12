@@ -296,7 +296,24 @@ test('migration 0022: sessions, login codes, domain rules and verified emails', 
   } finally { await s.end(); }
 });
 
-test('0024: the plaintext keys and the old code tables are gone', { skip }, async () => {
+test('0024: the plaintext key becomes optional first, so the code that no longer writes it runs before the drop', { skip }, async () => {
+  const { url } = await freshDb();
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mig-'));
+  for (const f of fs.readdirSync('supabase/migrations').filter((f) => f.endsWith('.sql') && f < '0025')) fs.copyFileSync(path.join('supabase/migrations', f), path.join(dir, f));
+  assert.equal(cli(url, ['migrate'], { MIGRATIONS_DIR: dir }).status, 0); // up to 0024, not 0025: a release with the new code, before the drop
+  const s = postgres(url, { max: 1, onnotice: () => {} });
+  try {
+    const col = await s`select is_nullable from information_schema.columns where table_schema='public' and table_name='candidates' and column_name='token'`;
+    assert.deepEqual(col.map((r) => r.is_nullable), ['YES'], 'candidates.token is still there, now optional');
+    const [{ id }] = await s`insert into candidates (locale, coach_id) values ('fr', null) returning id`;
+    assert.ok(id, 'a dossier is created without a token, as data.ts does');
+    await s`insert into candidates (token, locale) values ('old-code-still-writes-it', 'fr')`; // the previous release still runs
+    const tabs = await s`select table_name from information_schema.tables where table_schema='public' and table_name in ('login_tokens','resume_codes')`;
+    assert.equal(tabs.length, 2, 'the old tables stay until 0025');
+  } finally { await s.end(); }
+});
+
+test('0025: the plaintext keys and the old code tables are gone', { skip }, async () => {
   const { url } = await freshDb();
   assert.equal(cli(url, ['migrate']).status, 0);
   const s = postgres(url, { max: 1, onnotice: () => {} });
