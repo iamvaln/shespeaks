@@ -65,15 +65,23 @@ export async function signInCandidate(email: string, code: string, ip: string): 
   const rows = await journeysOf(email);
   const target = resumeTarget(rows);
   if (!target) return { wrong: true };
-  await run(`UPDATE candidates SET email_verified_at=(now() at time zone 'utc') WHERE id=? AND email_verified_at IS NULL`, target.id);
+  // the code proved the whole mailbox: every dossier of it is verified, so any of them can be picked on the choice screen
+  const ids = rows.map((r) => r.id).filter((n) => Number.isInteger(n));
+  await run(`UPDATE candidates SET email_verified_at=(now() at time zone 'utc') WHERE id IN (${ids.join(',')}) AND email_verified_at IS NULL`); // ids from the database: integers only
   return { ok: true, candidateId: target.id, next: target.completed_at ? '/plan' : '/interet', others: rows.length - 1 };
 }
 
-/** True only when both dossiers belong to the same mailbox (the session may then move from one to the other without a new code). */
+/** The other dossiers of her mailbox, listed only when her own dossier has proven the mailbox with a code (the form alone proves nothing). */
+export async function dossiersOfVerified(c: { id: number; email: string | null; email_verified_at?: string | null }): Promise<Journey[]> {
+  if (!c.email || !c.email_verified_at) return [];
+  const rows = await journeysOf(c.email);
+  return rows.some((r) => r.id === c.id) ? rows : [];
+}
+
+/** True only when both dossiers belong to the same mailbox and the current one proved it with a code (the session may then move without a new code). */
 export async function switchDossier(currentCandidateId: number, targetId: number): Promise<boolean> {
   if (!Number.isInteger(currentCandidateId) || !Number.isInteger(targetId)) return false;
   const cur = await getCandidate(currentCandidateId);
-  if (!cur?.email) return false;
-  const rows = await journeysOf(cur.email);
-  return rows.some((r) => r.id === cur.id) && rows.some((r) => r.id === targetId);
+  if (!cur) return false;
+  return (await dossiersOfVerified(cur)).some((r) => r.id === targetId);
 }

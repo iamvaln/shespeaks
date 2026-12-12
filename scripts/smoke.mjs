@@ -2,7 +2,6 @@
 // Usage: BASE=http://localhost:3000 node scripts/smoke.mjs
 // Precondition: the form must offer the event 'douala' (a dated event still ahead) and applications must not be closed (no past interest deadline).
 import crypto from 'node:crypto';
-import postgres from 'postgres';
 const BASE = process.env.BASE || 'http://localhost:3000';
 let failures = 0;
 const ok = (cond, msg) => { console.log(`${cond ? 'PASS' : 'FAIL'}  ${msg}`); if (!cond) failures++; };
@@ -232,14 +231,25 @@ else {
   if (!process.env.SESSION_SECRET || !process.env.DATABASE_URL) console.log('SKIP  sign in with a planted code (SESSION_SECRET or DATABASE_URL not set)');
   else {
     const email = profile('Fanny Resume').P4;
+    // loaded here, not at the top: the rest of the smoke needs no package. A failed import is a FAIL when the variables are set.
+    let postgres;
+    try { postgres = (await import('postgres')).default; } catch (e) { ok(false, `resume: the postgres package loads (${e.message})`); process.exit(1); }
     const sql = postgres(process.env.DATABASE_URL, { max: 1, onnotice: () => {} });
+    const mailbox = email.toLowerCase(); // the smoke's addresses carry no +tag or dots, so the app's mailboxKey leaves them as they are
     try {
       const c2 = new Client();
       const asked = await c2.post('/api/acces', { email });
       ok(asked.status === 200 && asked.json?.ok === true, 'resume: a code is requested through the API');
+      // a production build issues the code after the response (after()), and issuing voids every unused code of the mailbox: wait for the API's row before planting ours
+      let issued = false;
+      for (let k = 0; k < 40 && !issued; k++) {
+        issued = (await sql`select 1 from login_codes where purpose = 'candidate' and mailbox = ${mailbox} and used_at is null`).length > 0;
+        if (!issued) await new Promise((r) => setTimeout(r, 250));
+      }
+      ok(issued, 'resume: the code requested through the API reaches the database (within 10 s)');
       // the code travels by email: plant a row of our own for the same purpose and mailbox (hash of 123456, the formula of login-codes.ts)
-      const hash = crypto.createHmac('sha256', process.env.SESSION_SECRET).update(`candidate:${email.toLowerCase()}:123456`).digest('hex');
-      await sql`insert into login_codes (purpose, mailbox, code_hash, expires_at) values ('candidate', ${email.toLowerCase()}, ${hash}, (now() at time zone 'utc') + interval '10 minutes')`;
+      const hash = crypto.createHmac('sha256', process.env.SESSION_SECRET).update(`candidate:${mailbox}:123456`).digest('hex');
+      await sql`insert into login_codes (purpose, mailbox, code_hash, expires_at) values ('candidate', ${mailbox}, ${hash}, (now() at time zone 'utc') + interval '10 minutes')`;
       ok((await c2.get('/plan')).location?.endsWith('/acces'), 'resume: without a session /plan goes to /acces');
       const bad = await new Client().post('/api/acces/code', { email, code: '000000' });
       ok(bad.status === 400 && bad.json?.ok === false, 'resume: a wrong code is refused');
@@ -250,9 +260,12 @@ else {
       const d = await c2.get('/interet');
       ok(d.status === 200, 'resume: her form page renders with the session');
       ok((await new Client().post('/api/acces/code', { email, code: '123456' })).status === 400, 'resume: a code works once');
+      const before = c2.cookie();
       const out = await c2.post('/api/acces/sortir', {});
       ok(out.status === 303 && !hasSession(c2), 'resume: signing out clears the session');
       ok((await c2.get('/interet')).status === 200 && !hasSession(c2), 'resume: after signing out the form no longer knows her');
+      const replay = await fetch(BASE + '/plan', { headers: { cookie: before }, redirect: 'manual' });
+      ok(replay.status === 307 && (replay.headers.get('location') ?? '').endsWith('/acces'), 'resume: the signed-out cookie, replayed, opens nothing (revoked on the server)');
       ok((await c.get('/interet')).status === 200 && hasSession(c), 'resume: her other device keeps its own session');
     } finally { await sql.end(); }
   }

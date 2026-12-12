@@ -12,7 +12,7 @@ import { journeyOf, listProposals } from '@/lib/proposals';
 import { listMessages } from '@/lib/messages';
 import type { SubjectPayload } from '@/lib/journey';
 import { JourneyPanel } from '@/components/JourneyPanel';
-import { journeysOf } from '@/lib/access';
+import { dossiersOfVerified } from '@/lib/access';
 
 export const dynamic = 'force-dynamic';
 export async function generateMetadata(): Promise<Metadata> {
@@ -26,7 +26,7 @@ export default async function PlanPage({ searchParams }: { searchParams: Promise
   if (!c) redirect('/acces');
   if (!c.completed_at || !c.branch) redirect('/interet');
   const d = t(locale).plan;
-  const others = c.email ? (await journeysOf(c.email)).filter((r) => r.id !== c.id).length : 0;
+  const others = (await dossiersOfVerified(c)).filter((r) => r.id !== c.id).length;
   const [answers, sub, photos, ev, j, proposals, messages] = await Promise.all([getAnswers(c.id), getSubject(c.id), getPhotos(c.id), eventFor(c), journeyOf(c.id), listProposals(c.id), listMessages(c.id)]);
   const rm = buildRoadmap({
     answers, branch: c.branch, locale,

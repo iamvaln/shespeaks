@@ -90,10 +90,36 @@ test('a valid code for a mailbox without dossier opens nothing', { skip }, async
   assert.deepEqual(await access.signInCandidate('nodossier@example.org', code, IP), { wrong: true });
 });
 
+const verify = (...ids) => raw.unsafe(`update candidates set email_verified_at = now() at time zone 'utc' where id in (${ids.join(',')})`);
+
+test('a correct code verifies every dossier of the mailbox, not only the one it opens', { skip }, async () => {
+  const done = await dossier('v1@example.org', finished);
+  const open = await dossier('v1@example.org');
+  const other = await dossier('v2@example.org');
+  const code = await codes.issueLoginCode({ purpose: 'candidate', email: 'v1@example.org' });
+  assert.equal((await access.signInCandidate('v1@example.org', code, IP)).ok, true);
+  const at = async (id) => (await raw`select email_verified_at from candidates where id = ${id}`)[0].email_verified_at;
+  assert.notEqual(await at(open), null);
+  assert.notEqual(await at(done), null);
+  assert.equal(await at(other), null, 'another mailbox is untouched');
+});
+
+test('an unverified dossier (made through the form) cannot list or switch to the dossiers of its mailbox', { skip }, async () => {
+  const owner = await dossier('u@x.cm', finished);
+  const stranger = await dossier('u@x.cm');
+  const cand = (id) => ({ id, email: 'u@x.cm', email_verified_at: null });
+  assert.equal(await access.switchDossier(stranger, owner), false);
+  assert.deepEqual(await access.dossiersOfVerified(cand(stranger)), []);
+  await verify(stranger);
+  assert.equal(await access.switchDossier(stranger, owner), true);
+  assert.equal((await access.dossiersOfVerified({ ...cand(stranger), email_verified_at: 'x' })).length, 2);
+});
+
 test('switchDossier: same mailbox only', { skip }, async () => {
   const a1 = await dossier('a@x.cm');
   const a2 = await dossier('A+2@x.cm', finished);
   const b1 = await dossier('b@x.cm');
+  await verify(a1, b1);
   assert.equal(await access.switchDossier(a1, a2), true);
   assert.equal(await access.switchDossier(a1, a1), true);
   assert.equal(await access.switchDossier(a1, b1), false);

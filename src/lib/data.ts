@@ -14,6 +14,7 @@ export interface Candidate {
   city: string | null;
   city_other: string | null;
   whatsapp: string | null;
+  email_verified_at: string | null;
   email: string | null;
   locale: Locale;
   talk_language: string | null;
