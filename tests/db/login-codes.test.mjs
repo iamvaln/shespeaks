@@ -204,3 +204,11 @@ test('the ceiling keys are opaque: no address, no mailbox', { skip }, async () =
   assert.ok(rows.length > 0);
   for (const r of rows) assert.match(r.key, /^[0-9a-f]{32}$/);
 });
+
+test('malformed codes do not use up the mailbox ceiling (they guess nothing)', { skip }, async () => {
+  for (const bad of ['abc', '12345', '1234567', '12-456', '', 'abcdef', '00000a', '9', '١٢٣٤٥٦', '12345x', 'x', '0000000']) {
+    assert.deepEqual(await tryCode('candidate', 'f6@example.org', bad), { wrong: true }, JSON.stringify(bad));
+  }
+  const code = await codes.issueLoginCode({ purpose: 'candidate', email: 'f6@example.org' });
+  assert.equal((await tryCode('candidate', 'f6@example.org', code)).ok, true, 'twelve malformed codes later, the right code still works');
+});

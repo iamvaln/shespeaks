@@ -8,7 +8,7 @@ import { secret } from './secret.ts';
 import { mailboxKey } from './contact.ts';
 
 export interface RateLimit { bucket: string; key: string; max: number; windowSec: number }
-export interface RateResult { ok: boolean; retryAfterSec: number }
+export interface RateResult { ok: boolean; retryAfterSec: number; /** the row this hit recorded (when ok), so it can be given back exactly */ hitId?: string }
 
 /** Opaque, non-reversible key: neither IP addresses nor email addresses are stored in clear. */
 export const rateKey = (value: string): string => crypto.createHmac('sha256', secret()).update(`rate:${value}`).digest('hex').slice(0, 32);
@@ -54,15 +54,20 @@ export async function hit({ bucket, key, max, windowSec }: RateLimit): Promise<R
       bucket, key,
     );
     if ((r?.c ?? 0) >= max) return { ok: false, retryAfterSec: Math.max(1, windowSec - (r?.age ?? 0)) };
-    await run('INSERT INTO rate_limit_hits (bucket,key) VALUES (?,?)', bucket, key);
-    return { ok: true, retryAfterSec: 0 };
+    const row = await get<{ id: string }>('INSERT INTO rate_limit_hits (bucket,key) VALUES (?,?) RETURNING id::text AS id', bucket, key);
+    return { ok: true, retryAfterSec: 0, hitId: row?.id };
   });
   // housekeeping for keys that never come back (a visitor who tried once and left)
   if (Math.random() < 0.02) await run(`DELETE FROM rate_limit_hits WHERE at < (now() at time zone 'utc') - interval '1 day'`).catch(() => {});
   return res;
 }
 
-/** Takes back the newest hit of a counter (the one just recorded, or the last press of an outage). */
+/** Gives back exactly the hits recorded by one request (never a concurrent request's row, which « the newest » could be). */
+const refundHits = async (ids: (string | undefined)[]): Promise<void> => {
+  for (const id of ids) if (id) await run('DELETE FROM rate_limit_hits WHERE id = ?::bigint', id);
+};
+
+/** Takes back the newest hit of a counter (the last press of an outage, when the request that made it is long gone). */
 const refundOne = (l: { bucket: string; key: string }) =>
   run(`DELETE FROM rate_limit_hits WHERE id = (SELECT id FROM rate_limit_hits WHERE bucket=? AND key=? ORDER BY at DESC, id DESC LIMIT 1)`, l.bucket, l.key);
 
@@ -90,21 +95,27 @@ const codeFailLimits = (purpose: string, mailbox: string): RateLimit[] => [
   { bucket: `code-fail:${purpose}:24h`, key: rateKey(mailbox), max: CODE_FAIL_MAX_PER_DAY, windowSec: 86400 },
 ];
 
+export type CodeFailureClaim = { ok: true; hitIds: string[] } | { ok: false; retryAfterSec: number };
+
 /**
  * Claims one wrong try for this mailbox BEFORE the code is compared (so parallel guesses cannot all slip under the ceiling), or
- * refuses when the ceiling is reached. A try that turns out right gives its claim back with `refundCodeFailure`.
+ * refuses when the ceiling is reached. A try that turns out right gives its claim back with `refundCodeFailure(claim)`: the very rows
+ * this claim recorded, by id, so a concurrent wrong try is never the one given back.
  */
-export async function claimCodeFailure(purpose: string, mailbox: string): Promise<RateResult> {
+export async function claimCodeFailure(purpose: string, mailbox: string): Promise<CodeFailureClaim> {
   const [hour, day] = codeFailLimits(purpose, mailbox);
   const h = await hit(hour);
-  if (!h.ok) return h;
+  if (!h.ok) return { ok: false, retryAfterSec: h.retryAfterSec };
   const d = await hit(day);
-  if (!d.ok) await refundOne(hour); // refused for the day: this try did not happen, the hour must not count it
-  return d;
+  if (!d.ok) { // refused for the day: this try did not happen, the hour must not count it
+    await refundHits([h.hitId]);
+    return { ok: false, retryAfterSec: d.retryAfterSec };
+  }
+  return { ok: true, hitIds: [h.hitId, d.hitId].filter((x): x is string => !!x) };
 }
 /** The try was right: it was never a wrong one. */
-export async function refundCodeFailure(purpose: string, mailbox: string): Promise<void> {
-  for (const l of codeFailLimits(purpose, mailbox)) await refundOne(l);
+export async function refundCodeFailure(claim: CodeFailureClaim): Promise<void> {
+  if (claim.ok) await refundHits(claim.hitIds);
 }
 
 export const ACCESS_MAX_PER_IP = 10;
@@ -158,7 +169,7 @@ export async function checkAiRate(coachId: number, candidateId: number): Promise
   const c = await hit(byCoach);
   if (!c.ok) return c;
   const k = await hit(byCandidate);
-  if (!k.ok) await refundOne(byCoach).catch(() => {}); // a press refused for this candidate must not use up the coach's forty
+  if (!k.ok) await refundHits([c.hitId]).catch(() => {}); // a press refused for this candidate must not use up the coach's forty
   return k;
 }
 

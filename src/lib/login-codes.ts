@@ -54,12 +54,12 @@ export async function verifyLoginCode(i: {
     ? await hit({ bucket: 'resume:ip', key: rateKey(ipBucket(i.ip)), max: CODE_MAX_PER_IP, windowSec: LOGIN_WINDOW_SEC })
     : await hit({ bucket: 'verify:ip', key: rateKey(ipBucket(i.ip)), max: VERIFY_MAX_PER_IP, windowSec: LOGIN_WINDOW_SEC });
   if (!rate.ok) return { retryAfterSec: rate.retryAfterSec };
+  const typed = i.code.replace(/\s/g, '');
+  if (!/^\d{6}$/.test(typed)) return { wrong: true }; // not a code at all: guesses nothing, so it does not use up the mailbox's ceiling
   const mailbox = mailboxKey(i.email);
   // the per-mailbox ceiling on wrong tries (any address, known or not): claimed before the comparison, given back if the code is right
   const ceiling = await claimCodeFailure(i.purpose, mailbox);
   if (!ceiling.ok) return { retryAfterSec: ceiling.retryAfterSec };
-  const typed = i.code.replace(/\s/g, '');
-  if (!/^\d{6}$/.test(typed)) return { wrong: true };
   // Every try, right or wrong, spends one of the five tries atomically BEFORE the comparison: concurrent guesses cannot all read
   // « attempts = 0 ». The claim below re-checks the limit and the expiry, so a code voided meanwhile cannot be redeemed.
   const live = await all<{ id: number; code_hash: string; attempts: number; payload: unknown }>(
@@ -74,14 +74,14 @@ export async function verifyLoginCode(i: {
     const b = Buffer.from(l.code_hash);
     if (want.length === b.length && crypto.timingSafeEqual(want, b)) {
       if (i.keep && l.attempts < CODE_MAX_TRIES && await i.keep(l.payload)) {
-        await refundCodeFailure(i.purpose, mailbox);
+        await refundCodeFailure(ceiling);
         return { ok: true, payload: l.payload };
       }
       const used = await get<{ id: number }>(
         `UPDATE login_codes SET used_at=(now() at time zone 'utc'), payload=NULL WHERE id=? AND used_at IS NULL AND attempts <= ${CODE_MAX_TRIES}
            AND expires_at > (now() at time zone 'utc') RETURNING id`, l.id);
       if (!used) return { wrong: true };
-      await refundCodeFailure(i.purpose, mailbox);
+      await refundCodeFailure(ceiling);
       return { ok: true, payload: l.payload };
     }
   }

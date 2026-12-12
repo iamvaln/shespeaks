@@ -194,3 +194,23 @@ test('article translations: twenty a day per coach, an outage gives the press ba
   await rl.refundTranslateRate(91);
   assert.equal((await rl.checkTranslateRate(91)).ok, true, 'given back once');
 });
+
+test('a right code gives back exactly its own claim on the mailbox ceiling, never a concurrent wrong try', { skip }, async () => {
+  const key = rl.rateKey('race@example.org');
+  const ids = async () => (await raw`select id::text as id from rate_limit_hits where bucket like 'code-fail:coach:%' and key=${key} order by id`).map((r) => r.id);
+  const mine = await rl.claimCodeFailure('coach', 'race@example.org'); // the try that will turn out right
+  const afterMine = await ids();
+  assert.equal(afterMine.length, 2, 'one hit in the hour counter, one in the day counter');
+  await rl.claimCodeFailure('coach', 'race@example.org'); // a concurrent wrong try, recorded after it (its rows are the newest)
+  const theirs = (await ids()).filter((id) => !afterMine.includes(id));
+  await rl.refundCodeFailure(mine);
+  assert.deepEqual(await ids(), theirs, 'the wrong try still counts; only the right one was given back');
+});
+
+test('a refusal for the day gives back the hour hit it just recorded, and only that one', { skip }, async () => {
+  const key = rl.rateKey('day@example.org');
+  for (let i = 0; i < rl.CODE_FAIL_MAX_PER_DAY; i++) await raw`insert into rate_limit_hits (bucket, key, at) values ('code-fail:candidate:24h', ${key}, (now() at time zone 'utc') - interval '2 hours')`;
+  const r = await rl.claimCodeFailure('candidate', 'day@example.org');
+  assert.equal(r.ok, false); assert.ok(r.retryAfterSec > 3600);
+  assert.equal(await rows('code-fail:candidate:1h', key), 0, 'the refused try is not counted in the hour');
+});
