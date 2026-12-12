@@ -5,7 +5,7 @@ import { candidateCoachMessage, coachCandidateMessage, candidateChoiceSent, cand
 const url = 'https://shespeaks.test/acces';
 const ai = /\bIA\b|\bAI\b|intelligence artificielle|artificial intelligence|Claude|OpenAI|GPT/i;
 
-test('candidate emails exist in French and English, carry her link, never mention AI', () => {
+test('candidate emails exist in French and English, point to her sign-in page, never mention AI', () => {
   for (const loc of ['fr', 'en'] as const) {
     const all = [
       candidateChoiceSent('Aïcha Mbarga', url, loc), candidateSubjectSent('Aïcha', url, loc), candidatePhotoRequested('Aïcha', url, loc, 'Plus lumineuse'),
@@ -57,7 +57,7 @@ test('the calendar reminders say how many days are left, in both languages', () 
   assert.ok(!candidateSubmitReminder('Aïcha', url, 'fr', { daysLeft: 3, date: '31 octobre 2026', kind: 'cfp', callCloses: null, where: null }).text.includes('Où soumettre'));
 });
 
-test('message emails: hers to the coaches, the coach\'s to her (FR/EN, her link, no AI wording), the text escaped', () => {
+test('message emails: hers to the coaches, the coach\'s to her (FR/EN, pointing to her sign-in page, no AI wording), the text escaped', () => {
   const ai = /\bIA\b|\bAI\b|intelligence artificielle|artificial intelligence|Claude|OpenAI|GPT/i;
   for (const loc of ['fr', 'en'] as const) {
     const m = candidateCoachMessage('Awa Test', 'https://x.test/acces', loc, 'Bonne question <b>!</b>');
