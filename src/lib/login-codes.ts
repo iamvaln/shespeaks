@@ -23,7 +23,9 @@ export async function issueLoginCode(i: { purpose: CodePurpose; email: string; p
   const code = String(crypto.randomInt(0, 1_000_000)).padStart(6, '0');
   const payload = i.payload === undefined ? null : JSON.stringify(i.payload);
   await tx(async () => {
-    await run(`UPDATE login_codes SET used_at=(now() at time zone 'utc') WHERE purpose=? AND mailbox=? AND used_at IS NULL`, i.purpose, mailbox);
+    // rows long past their expiry go (a pending payload holds profile answers: it does not outlive the code by more than a day)
+    await run(`DELETE FROM login_codes WHERE expires_at < (now() at time zone 'utc') - interval '24 hours'`);
+    await run(`UPDATE login_codes SET used_at=(now() at time zone 'utc'), payload=NULL WHERE purpose=? AND mailbox=? AND used_at IS NULL`, i.purpose, mailbox);
     await run(
       `INSERT INTO login_codes (purpose, mailbox, code_hash, payload, expires_at) VALUES (?, ?, ?, ?::text::jsonb, (now() at time zone 'utc') + interval '${CODE_TTL_MINUTES} minutes')`,
       i.purpose, mailbox, codeHash(i.purpose, mailbox, code), payload);
@@ -35,7 +37,11 @@ export async function issueLoginCode(i: { purpose: CodePurpose; email: string; p
  * The code typed for this email and purpose. Every wrong try counts against the live codes; after five they are void, and one address
  * cannot try more than a few codes per window: six digits are not guessed.
  */
-export async function verifyLoginCode(i: { purpose: CodePurpose; email: string; code: string; ip: string }): Promise<LoginCodeOutcome> {
+export async function verifyLoginCode(i: {
+  purpose: CodePurpose; email: string; code: string; ip: string;
+  /** Asked once the code is right: true leaves it unused (and its payload) so a choice still to be made can use it once more. */
+  keep?: (payload: unknown) => Promise<boolean>;
+}): Promise<LoginCodeOutcome> {
   const rate = i.purpose === 'candidate'
     ? await hit({ bucket: 'resume:ip', key: rateKey(ipBucket(i.ip)), max: CODE_MAX_PER_IP, windowSec: LOGIN_WINDOW_SEC })
     : await hit({ bucket: 'verify:ip', key: rateKey(ipBucket(i.ip)), max: VERIFY_MAX_PER_IP, windowSec: LOGIN_WINDOW_SEC });
@@ -45,15 +51,20 @@ export async function verifyLoginCode(i: { purpose: CodePurpose; email: string; 
   const mailbox = mailboxKey(i.email);
   // Every try, right or wrong, spends one of the five tries atomically BEFORE the comparison: concurrent guesses cannot all read
   // « attempts = 0 ». The claim below re-checks the limit and the expiry, so a code voided meanwhile cannot be redeemed.
-  const live = await all<{ id: number; code_hash: string; payload: unknown }>(
+  const live = await all<{ id: number; code_hash: string; attempts: number; payload: unknown }>(
     `UPDATE login_codes SET attempts=attempts+1 WHERE purpose=? AND mailbox=? AND used_at IS NULL
-       AND expires_at > (now() at time zone 'utc') AND attempts < ${CODE_MAX_TRIES} RETURNING id, code_hash, payload`, i.purpose, mailbox);
+       AND expires_at > (now() at time zone 'utc') AND attempts < ${CODE_MAX_TRIES} RETURNING id, code_hash, attempts, payload`, i.purpose, mailbox);
+  // a code spent by its fifth try is void: the answers waiting behind it go too
+  if (live.some((l) => l.attempts >= CODE_MAX_TRIES)) {
+    await run(`UPDATE login_codes SET payload=NULL WHERE purpose=? AND mailbox=? AND used_at IS NULL AND attempts >= ${CODE_MAX_TRIES}`, i.purpose, mailbox);
+  }
   const want = Buffer.from(codeHash(i.purpose, mailbox, typed));
   for (const l of live) {
     const b = Buffer.from(l.code_hash);
     if (want.length === b.length && crypto.timingSafeEqual(want, b)) {
+      if (i.keep && l.attempts < CODE_MAX_TRIES && await i.keep(l.payload)) return { ok: true, payload: l.payload };
       const used = await get<{ id: number }>(
-        `UPDATE login_codes SET used_at=(now() at time zone 'utc') WHERE id=? AND used_at IS NULL AND attempts <= ${CODE_MAX_TRIES}
+        `UPDATE login_codes SET used_at=(now() at time zone 'utc'), payload=NULL WHERE id=? AND used_at IS NULL AND attempts <= ${CODE_MAX_TRIES}
            AND expires_at > (now() at time zone 'utc') RETURNING id`, l.id);
       return used ? { ok: true, payload: l.payload } : { wrong: true };
     }

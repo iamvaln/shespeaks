@@ -28,6 +28,13 @@ let sender: Sender = async (to, loc, code) => {
 /** Tests replace the sender to see what would be sent. */
 export const setAccessSender = (s: Sender) => { sender = s; };
 
+// tests (no request scope) and `next dev` (which hands the code back) run the job inline; a real request answers first, then sends
+const runNow = () => process.env.NODE_ENV === 'test' || process.env.NODE_ENV === 'development' || !!process.env.NODE_TEST_CONTEXT;
+/** Sends a code to an address (after the response in a real request). */
+export async function sendCandidateCode(to: string, loc: Locale, code: string): Promise<void> {
+  if (runNow()) await sender(to, loc, code); else deferMail(() => sender(to, loc, code));
+}
+
 /**
  * A code goes to the address when it has a dossier. `devCode` comes back only under `next dev` (never in a production build), so a
  * developer without a mail provider can sign in; the code is also in the server console.
@@ -48,8 +55,7 @@ export async function requestAccess(email: string, ip: string): Promise<{ retryA
     const to = rows.find((r) => r.email.trim().toLowerCase() === e)?.email ?? rows[0].email;
     await sender(to, target.locale, code);
   };
-  // tests (no request scope) and `next dev` (which hands the code back) run it inline; a real request answers first, then sends
-  if (process.env.NODE_ENV === 'test' || process.env.NODE_ENV === 'development' || process.env.NODE_TEST_CONTEXT) await job(); else deferMail(job);
+  if (runNow()) await job(); else deferMail(job);
   return devCode ? { devCode } : {};
 }
 

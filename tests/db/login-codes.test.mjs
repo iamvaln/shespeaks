@@ -114,3 +114,41 @@ test('concurrent tries with the right code open it once at most', { skip }, asyn
   const rs = await Promise.all(Array.from({ length: 6 }, (_, n) => codes.verifyLoginCode({ purpose: 'coach', email: 'b2@example.org', code, ip: `192.0.2.${n + 100}` })));
   assert.equal(rs.filter((r) => r.ok).length, 1);
 });
+
+const payloadOf = async (mailbox) => (await raw`select payload, used_at from login_codes where mailbox = ${mailbox} order by id`);
+
+test('the pending payload is cleared when the code is used, voided by a new one, or spent by five wrong tries', { skip }, async () => {
+  const code = await codes.issueLoginCode({ purpose: 'candidate', email: 'p1@example.org', payload: { answers: { P1: 'Ada' } } });
+  assert.deepEqual((await payloadOf('p1@example.org'))[0].payload, { answers: { P1: 'Ada' } });
+  assert.equal((await codes.verifyLoginCode({ purpose: 'candidate', email: 'p1@example.org', code, ip: IP })).ok, true);
+  assert.equal((await payloadOf('p1@example.org'))[0].payload, null, 'used: answers gone');
+
+  await codes.issueLoginCode({ purpose: 'candidate', email: 'p2@example.org', payload: { answers: { P1: 'Bea' } } });
+  await codes.issueLoginCode({ purpose: 'candidate', email: 'p2@example.org', payload: { answers: { P1: 'Bea 2' } } });
+  const rows = await payloadOf('p2@example.org');
+  assert.equal(rows[0].payload, null, 'voided by the newer code: answers gone');
+  assert.deepEqual(rows[1].payload, { answers: { P1: 'Bea 2' } });
+
+  const c3 = await codes.issueLoginCode({ purpose: 'candidate', email: 'p3@example.org', payload: { answers: { P1: 'Cleo' } } });
+  for (let i = 0; i < codes.CODE_MAX_TRIES; i++) await codes.verifyLoginCode({ purpose: 'candidate', email: 'p3@example.org', code: other(c3), ip: IP });
+  assert.equal((await payloadOf('p3@example.org'))[0].payload, null, 'five wrong tries: answers gone');
+});
+
+test('a code kept for a choice stays usable, its payload with it', { skip }, async () => {
+  const code = await codes.issueLoginCode({ purpose: 'candidate', email: 'p4@example.org', payload: { answers: { P1: 'Dia' } } });
+  const kept = await codes.verifyLoginCode({ purpose: 'candidate', email: 'p4@example.org', code, ip: '203.0.113.99', keep: async () => true });
+  assert.deepEqual(kept, { ok: true, payload: { answers: { P1: 'Dia' } } });
+  assert.equal((await codes.verifyLoginCode({ purpose: 'candidate', email: 'p4@example.org', code, ip: '203.0.113.99' })).ok, true);
+  assert.equal((await payloadOf('p4@example.org'))[0].payload, null);
+});
+
+test('issuing a code deletes the rows that expired more than 24 hours ago', { skip }, async () => {
+  await codes.issueLoginCode({ purpose: 'candidate', email: 'p5@example.org', payload: { answers: { P1: 'Eve' } } });
+  await raw`update login_codes set expires_at = (now() at time zone 'utc') - interval '25 hours' where mailbox = 'p5@example.org'`;
+  await codes.issueLoginCode({ purpose: 'candidate', email: 'p6@example.org' });
+  assert.equal((await payloadOf('p5@example.org')).length, 0, 'old row deleted');
+  await codes.issueLoginCode({ purpose: 'candidate', email: 'p7@example.org', payload: { a: 1 } });
+  await raw`update login_codes set expires_at = (now() at time zone 'utc') - interval '2 hours' where mailbox = 'p7@example.org'`;
+  await codes.issueLoginCode({ purpose: 'candidate', email: 'p6@example.org' });
+  assert.equal((await payloadOf('p7@example.org')).length, 1, 'a row expired two hours ago is kept');
+});

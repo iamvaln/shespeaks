@@ -8,7 +8,9 @@ import {
 import { assembleAbstract } from './abstract.ts';
 import { autoChecks } from './review.ts';
 import { generateTracks } from './topics.ts';
-import { journeysOf, requestAccess } from './access.ts';
+import { journeysOf, sendCandidateCode } from './access.ts';
+import { issueLoginCode, verifyLoginCode } from './login-codes.ts';
+import { emailDomainAllowed } from './email-domains.ts';
 import { admission } from './admission.ts';
 import { todayIso } from './dates.ts';
 import { emailDomainAccepts, isWhatsappNumber, mailboxKey, strictContactChecks } from './contact.ts';
@@ -49,16 +51,25 @@ export async function wizardState(c: Candidate): Promise<WizardState> {
 }
 
 export type SubmitResult =
-  | { ok: false; errors: FieldErrors; fatal?: string; canStartNew?: boolean; closedOn?: string | null }
-  | { ok: true; token: string; candidateId: number; next: string; created: boolean; completed: boolean };
+  | { ok: false; errors: FieldErrors; fatal?: string; closedOn?: string | null; devCode?: string }
+  | { ok: true; candidateId: number; next: string; created: boolean; completed: boolean };
+
+/** What waits behind a code issued for « Ton profil »: her answers until the code is typed (cleared when it is used or void). */
+type PendingProfile = { answers: Answers; locale: Locale; startNew: boolean; change?: boolean; candidateId?: number };
 
 /**
- * Persist one screen (autosave at every step). `token` null = no candidate yet (only the profile screen can create one).
+ * Persist one screen (autosave at every step). `session` = the candidate of her session: without one only the profile screen can be sent,
+ * and it creates nothing: a code goes to the address, the dossier exists once she types it (completeProfileWithCode).
  */
-export async function submitScreen(token: string | null, screenId: string, values: Answers, ui: Locale, ip = 'unknown', startNew = false): Promise<SubmitResult> {
+export function submitScreen(session: Candidate | undefined, screenId: string, values: Answers, ui: Locale, ip = 'unknown', startNew = false): Promise<SubmitResult> {
+  return saveScreen(session, screenId, values, ui, ip, startNew, false);
+}
+
+/** `afterCode`: the address was proven by the code, so the profile is written (and a dossier created when there is none). Never exported as such. */
+async function saveScreen(session: Candidate | undefined, screenId: string, values: Answers, ui: Locale, ip: string, startNew: boolean, afterCode: boolean): Promise<SubmitResult> {
   const screen = SCREENS[screenId];
   if (!screen) return { ok: false, errors: {}, fatal: 'unknown_screen' };
-  let c = token ? await get<Candidate>('SELECT * FROM candidates WHERE token=?', token) : undefined;
+  let c = session ? await getCandidate(session.id) : undefined;
   const refs = await getFormRefs(todayIso(), c); // a dossier that exists may keep the event she chose, even one no longer offered
   if (!c && screenId !== 'profile') return { ok: false, errors: {}, fatal: 'no_session' };
   if (c?.completed_at) return { ok: false, errors: {}, fatal: 'already_completed' };
@@ -78,38 +89,32 @@ export async function submitScreen(token: string | null, screenId: string, value
 
   const errors: FieldErrors = validateScreen(screen, merged, refs);
   // In production the contact details must be real: a number libphonenumber accepts, a domain that takes mail.
-  if (screenId === 'profile' && strictContactChecks()) {
+  if (screenId === 'profile' && !afterCode && strictContactChecks()) {
     if (!errors.P3 && !isWhatsappNumber(String(merged['P3'] ?? ''))) errors.P3 = 'invalid_whatsapp';
     if (!errors.P4 && !(await emailDomainAccepts(String(merged['P4'] ?? '')))) errors.P4 = 'undeliverable_email';
   }
+  // an address that is new to the dossier (a new dossier, or an email change) must not be a disposable or blocked domain
+  const newEmail = screenId === 'profile' ? String(merged['P4'] ?? '').trim() : '';
+  const changing = screenId === 'profile' && !!c && mailboxKey(newEmail) !== mailboxKey(c.email ?? '');
+  if (!afterCode && screenId === 'profile' && (!c || changing) && !errors.P4 && !(await emailDomainAllowed(newEmail))) errors.P4 = 'disposable_email';
   if (Object.keys(errors).length) return { ok: false, errors };
 
-  // Her journey is found by her email, not by the browser (an in-app browser keeps no cookie, she may switch phones): an address that
-  // already has a journey does not start a second one. She receives a code by email and types it back (access.ts).
-  // Another journey (another event) can be started only once all of hers are finished, and only when she asks for it.
-  if (screenId === 'profile' && !c) {
-    const email = String(merged['P4'] ?? '').trim();
-    const mine = email ? await journeysOf(email) : [];
-    const allDone = mine.every((r) => !!r.completed_at);
-    if (mine.length && !(startNew && allDone)) {
-      await requestAccess(email, ip);
-      return { ok: false, errors: {}, fatal: 'resume_needed', canStartNew: allDone };
-    }
+  // « Ton profil » is where an address is proven. Without a session nothing is created: the answers wait with a code sent to the
+  // address (the same answer for every address, known or not, so it tells a stranger nothing). A session that changes its email does
+  // the same for the new address, and keeps the old one until the code is typed. The checks come first, counted only now that the
+  // form is valid (a typo elsewhere on the screen must not use up the allowance) and before anything is sent. Saving the same
+  // mailbox again (Back, then Next) costs nothing.
+  if (screenId === 'profile' && !afterCode && newEmail && (!c || changing)) {
+    // a change needs no new cookie, so it has its own ceilings, charged before the mailbox so a refusal there spares the target's allowance
+    if (c && !(await checkChangeRate(ip, c.id)).ok) return { ok: false, errors: {}, fatal: 'rate_limited' };
+    if (!(await checkCreateEmail(newEmail)).ok) return { ok: false, errors: {}, fatal: 'email_rate_limited' };
+    const pending: PendingProfile = { answers: values, locale: ui, startNew, ...(c ? { change: true, candidateId: c.id } : {}) };
+    const code = await issueLoginCode({ purpose: 'candidate', email: newEmail, payload: pending });
+    await sendCandidateCode(newEmail, ui, code);
+    // `devCode` only under `next dev` (same rule as /api/acces): a developer without a mail provider, and the browser check, can type it
+    return { ok: false, errors: {}, fatal: 'code_needed', ...(process.env.NODE_ENV === 'development' ? { devCode: code } : {}) };
   }
-
-  // Reminders and the confirmation go to the address on the profile, so an address is « used » when a candidate is created with it
-  // AND when an existing candidate changes to it: at most a few per mailbox and hour, counted only now that the form is valid
-  // (a typo elsewhere on the screen must not use up the allowance) and before anything is created, changed or queued. Saving the
-  // same mailbox again (Back, then Next) costs nothing.
-  if (screenId === 'profile') {
-    const email = String(merged['P4'] ?? '').trim();
-    const changing = !!c && mailboxKey(email) !== mailboxKey(c.email ?? '');
-    if (email && (!c || changing)) {
-      // a change needs no new cookie, so it has its own ceilings, charged before the mailbox so a refusal there spares the target's allowance
-      if (c && !(await checkChangeRate(ip, c.id)).ok) return { ok: false, errors: {}, fatal: 'rate_limited' };
-      if (!(await checkCreateEmail(email)).ok) return { ok: false, errors: {}, fatal: 'email_rate_limited' };
-    }
-  }
+  if (!c && !afterCode) return { ok: false, errors: {}, fatal: 'no_session' }; // defensive: a dossier is only ever created once the code is typed
 
   const result = await tx(async () => {
     let created = false;
@@ -164,6 +169,7 @@ export async function submitScreen(token: string | null, screenId: string, value
         `UPDATE candidates SET name=?, city=?, city_other=?, whatsapp=?, email=?, role=?, seniority=? WHERE id=?`,
         p.name, p.city, p.city_other, p.whatsapp, p.email, p.role, p.seniority, id,
       );
+      if (afterCode) await run(`UPDATE candidates SET email_verified_at=(now() at time zone 'utc') WHERE id=?`, id); // the code proved this address
     }
     let newBranch = cur.branch;
     if (screenId === 'diag2') {
@@ -184,18 +190,18 @@ export async function submitScreen(token: string | null, screenId: string, value
     await touchCandidate(id, true);
     // The last screen finishes the form in this same transaction: the « done » marker, the end date, the status and the subject row go
     // together or not at all (a failure leaves her on the last screen, never « done » without a date). The mails go out after the commit.
-    if (nextId === 'done') return { id, created, nextId, token: cur.token, finishedNow: (await finalizeCandidate(id)) === 'notify' };
+    if (nextId === 'done') return { id, created, nextId, finishedNow: (await finalizeCandidate(id)) === 'notify' };
     await run('UPDATE candidates SET current_screen=? WHERE id=?', pointer, id);
-    return { id, created, nextId, token: cur.token, finishedNow: false };
+    return { id, created, nextId, finishedNow: false };
   });
 
   const fresh = (await getCandidate(result.id))!;
   if (result.created && fresh.email) {
-    const m = candidateStarted({ name: fresh.name ?? '' }, `${appUrl()}/reprendre/${fresh.token}`, fresh.locale);
+    const m = candidateStarted({ name: fresh.name ?? '' }, `${appUrl()}/acces`, fresh.locale);
     deferMail(() => sendMail({ ...m, to: fresh.email!, kind: 'candidate_started', candidateId: fresh.id }));
   }
   if (result.finishedNow) deferMail(() => notifyCompletion(fresh.id)); // after the response: the candidate never waits on email
-  return { ok: true, token: result.token, candidateId: result.id, next: result.nextId, created: result.created, completed: result.nextId === 'done' };
+  return { ok: true, candidateId: result.id, next: result.nextId, created: result.created, completed: result.nextId === 'done' };
 }
 
 /**
@@ -308,4 +314,51 @@ export async function regenerateTracks(id: number) {
   for (const t of gen.slice(0, Math.max(0, 5 - inPlay))) {
     await run('INSERT INTO tracks (candidate_id,title,angle,format,domain,hook,origin,position) VALUES (?,?,?,?,?,?,?,?)', id, t.title, t.angle, t.format, t.domain, t.hook ?? null, t.origin, base + i++);
   }
+}
+
+export type ProfileCodeResult =
+  | { ok: true; candidateId: number; next: string; change?: boolean }
+  | { wrong: true }
+  | { retryAfterSec: number }
+  | { choose: true }
+  | { failed: true; fatal: string };
+
+const asPending = (p: unknown): PendingProfile | null => {
+  const x = p as Partial<PendingProfile> | null;
+  return x && typeof x === 'object' && x.answers && typeof x.answers === 'object' ? (x as PendingProfile) : null;
+};
+
+/**
+ * The code typed after « Ton profil »: it applies the answers that waited for it. A change of email updates that dossier; an address
+ * without dossier gets one; an unfinished dossier is opened and updated; an address with only finished dossiers gets `{ choose: true }`
+ * (the code stays usable for that choice: open her space with it, or start a new one with `startNew`). The caller opens the session.
+ */
+export async function completeProfileWithCode(email: string, code: string, ip: string, startNew: boolean): Promise<ProfileCodeResult> {
+  const to = email.trim().slice(0, 254);
+  // a code that carries no profile (one sent for signing in) is not for this door: left unspent
+  const needsChoice = async (payload: unknown): Promise<boolean> => {
+    const pending = asPending(payload);
+    if (!pending) return true;
+    if (pending.change || startNew || pending.startNew) return false;
+    const rows = await journeysOf(to);
+    return rows.length > 0 && rows.every((r) => !!r.completed_at);
+  };
+  const v = await verifyLoginCode({ purpose: 'candidate', email: to, code, ip, keep: needsChoice });
+  if (!('ok' in v)) return v;
+  const pending = asPending(v.payload);
+  if (!pending) return { wrong: true };
+  if (await needsChoice(pending)) return { choose: true };
+
+  let target: Candidate | undefined;
+  if (pending.change) {
+    target = pending.candidateId ? await getCandidate(pending.candidateId) : undefined;
+    if (!target || target.completed_at) return { failed: true, fatal: 'already_completed' };
+  } else {
+    const rows = await journeysOf(to);
+    const open = rows.find((r) => !r.completed_at);
+    target = open ? await getCandidate(open.id) : undefined; // no dossier, or only finished ones and she asked for a new one: created below
+  }
+  const res = await saveScreen(target, 'profile', pending.answers, pending.locale, ip, false, true);
+  if (!res.ok) return { failed: true, fatal: res.fatal ?? 'invalid' };
+  return { ok: true, candidateId: res.candidateId, next: res.next, ...(pending.change ? { change: true } : {}) };
 }

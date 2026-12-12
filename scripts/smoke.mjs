@@ -27,6 +27,40 @@ class Client {
   store(r) { for (const c of r.headers.getSetCookie?.() ?? []) { const [kv] = c.split(';'); const [k, v] = kv.split('='); this.jar[k] = v; } }
   cookie() { return Object.entries(this.jar).map(([k, v]) => `${k}=${v}`).join('; '); }
   save(screen, values) { return this.post('/api/diag/save', { screen, values }); }
+  /**
+   * Starts the form the way a visitor does: « Ton profil » asks for a code (nothing exists yet), the code typed creates the dossier and
+   * opens the session. Anything but `code_needed` (errors, closed, limits) is returned as it came. The code travels by email, so one of
+   * our own is planted (hash of 123456, the formula of login-codes.ts); without SESSION_SECRET and DATABASE_URL a dev server's `devCode` is used.
+   */
+  async start(values) {
+    const asked = await this.save('profile', values);
+    if (asked.json?.fatal !== 'code_needed') return asked;
+    const code = (await plantCode(values.P4)) ?? asked.json.devCode;
+    if (!code) { ok(false, 'the form code step needs SESSION_SECRET and DATABASE_URL (or a dev server that returns devCode)'); process.exit(1); }
+    return this.post('/api/diag/verify', { email: values.P4, code });
+  }
+}
+
+// loaded lazily: the rest of the smoke needs no package. A failed import is a FAIL when the variables are set.
+let sqlPromise = null;
+const getSql = () => {
+  if (!process.env.SESSION_SECRET || !process.env.DATABASE_URL) return null;
+  return (sqlPromise ??= import('postgres').then((m) => m.default(process.env.DATABASE_URL, { max: 2, onnotice: () => {} })).catch((e) => { ok(false, `the postgres package loads (${e.message})`); process.exit(1); }));
+};
+/** Plants the code 123456 on the live code of an address: waits for the row the API issued first (issuing voids every unused code of the mailbox). */
+async function plantCode(email) {
+  const sql = await getSql();
+  if (!sql) return null;
+  const mailbox = email.toLowerCase(); // the smoke's addresses carry no +tag or dots, so the app's mailboxKey leaves them as they are
+  let issued = false;
+  for (let k = 0; k < 40 && !issued; k++) {
+    issued = (await sql`select 1 from login_codes where purpose = 'candidate' and mailbox = ${mailbox} and used_at is null`).length > 0;
+    if (!issued) await new Promise((r) => setTimeout(r, 250));
+  }
+  const hash = crypto.createHmac('sha256', process.env.SESSION_SECRET).update(`candidate:${mailbox}:123456`).digest('hex');
+  // the row the API issued carries the pending answers: it is the one whose hash is replaced (a row of our own would carry none)
+  await sql`update login_codes set code_hash = ${hash} where purpose = 'candidate' and mailbox = ${mailbox} and used_at is null`;
+  return '123456';
 }
 
 // the candidate session cookie: ss_session (next dev), __Host-ss_session (production build)
@@ -51,9 +85,9 @@ async function run(branch, name, branchScreens, finalExtra) {
   ok(r.status === 422 && r.json.errors.P1 === 'required', `${branch}: empty profile rejected`);
   r = await c.save('diag1', diag1);
   ok(r.status === 409, `${branch}: cannot skip profile`);
-  r = await c.save('profile', profile(name));
+  r = await c.start(profile(name));
   if (!r.json?.ok && (r.json?.fatal === 'closed' || r.json?.errors?.P2)) { console.error(`smoke: the form refuses the event 'douala' (${r.json.fatal ?? 'not offered: P2 ' + r.json.errors.P2}). It must be a dated event still ahead, with applications open: see the precondition in the header of this script.`); process.exit(2); }
-  ok(r.json?.ok && r.json.next === 'diag1' && hasSession(c), `${branch}: profile saved, session cookie set`);
+  ok(r.json?.ok && r.json.next === 'diag1' && hasSession(c), `${branch}: profile sent, code typed, dossier created and session cookie set`);
   r = await c.save('diag1', diag1); ok(r.json?.next === 'diag2', `${branch}: diag1 -> diag2`);
   r = await c.save('diag2', diag2(branch)); ok(r.json?.ok, `${branch}: pivot saved`);
   for (const [i, [screen, values]] of branchScreens.entries()) {
@@ -92,7 +126,7 @@ await run('D', 'Danielle Eto', [
 // speaker photo: added from the roadmap, once the form is sent
 {
   const c = new Client();
-  await c.save('profile', profile('Eve Photo'));
+  await c.start(profile('Eve Photo'));
   await c.save('diag1', diag1); await c.save('diag2', diag2('B'));
   await c.save('b1', { B1: 'web', B3: 'tous' });
   let r = await c.save('b2', { B4: ['retour'] });
@@ -196,7 +230,7 @@ else {
   // the last screen sent twice at once: the tracks and the mails must not be doubled
   const racer = async (name) => {
     const c = new Client();
-    await c.save('profile', profile(name)); await c.save('diag1', diag1); await c.save('diag2', diag2('B')); await c.save('b1', { B1: 'web', B3: 'tous' });
+    await c.start(profile(name)); await c.save('diag1', diag1); await c.save('diag2', diag2('B')); await c.save('b1', { B1: 'web', B3: 'tous' });
     return c;
   };
   const twice = await racer('Race Double');
@@ -226,15 +260,12 @@ else {
   ok([307, 308, 303].includes(old.status) && (old.headers.get('location') ?? '').endsWith('/acces?lien=ancien') && !(old.headers.getSetCookie?.() ?? []).length, 'resume: an old personal link goes to /acces?lien=ancien and sets no cookie');
   ok((await (await fetch(BASE + '/acces?lien=ancien')).text()).includes('role="status"'), 'resume: the sign-in page explains the old link');
   const c = new Client();
-  await c.save('profile', profile('Fanny Resume'));
-  ok(hasSession(c), 'resume: the form opened a session');
+  await c.start(profile('Fanny Resume'));
+  ok(hasSession(c), 'resume: the form, once its code is typed, opened a session');
   if (!process.env.SESSION_SECRET || !process.env.DATABASE_URL) console.log('SKIP  sign in with a planted code (SESSION_SECRET or DATABASE_URL not set)');
   else {
     const email = profile('Fanny Resume').P4;
-    // loaded here, not at the top: the rest of the smoke needs no package. A failed import is a FAIL when the variables are set.
-    let postgres;
-    try { postgres = (await import('postgres')).default; } catch (e) { ok(false, `resume: the postgres package loads (${e.message})`); process.exit(1); }
-    const sql = postgres(process.env.DATABASE_URL, { max: 1, onnotice: () => {} });
+    const sql = await getSql();
     const mailbox = email.toLowerCase(); // the smoke's addresses carry no +tag or dots, so the app's mailboxKey leaves them as they are
     try {
       const c2 = new Client();
@@ -267,7 +298,7 @@ else {
       const replay = await fetch(BASE + '/plan', { headers: { cookie: before }, redirect: 'manual' });
       ok(replay.status === 307 && (replay.headers.get('location') ?? '').endsWith('/acces'), 'resume: the signed-out cookie, replayed, opens nothing (revoked on the server)');
       ok((await c.get('/interet')).status === 200 && hasSession(c), 'resume: her other device keeps its own session');
-    } finally { await sql.end(); }
+    } finally { /* the connection is shared: closed at the end of the run */ }
   }
 }
 // coach login: public through the footer link, so the form and the link check must really be rate limited
@@ -301,53 +332,76 @@ else {
   const limited = await formPost('/admin/verify', [...verify, ['token', 'x']], ip2);
   ok(limited.location.includes('limited=1'), 'login link: the 21st attempt from the same IP is refused');
 }
-// Starting the form emails the address typed, and reminders and the confirmation follow the address on the profile: at most 3 starts
-// or changes per mailbox and hour (« +tag » is the same mailbox), and 30 attempts per address.
+// Starting the form emails a code to the address typed, and reminders and the confirmation follow the address on the profile: at most 3
+// codes per mailbox and hour (« +tag » is the same mailbox), 5 address changes per candidate and day, and 30 attempts per address.
 {
   const base = `limite${RUN}`;
-  // one journey per mailbox: starting again with the same address (any « +tag », any case) creates nothing, she gets a code by email
-  ok((await new Client().save('profile', profile('Limite Email', { P4: `${base}@example.com` }))).json?.ok === true, 'one journey per address: the first start is accepted');
-  for (const email of [`${base}+a@example.com`, `${base.toUpperCase()}+b@example.com`]) {
-    const again = await new Client().save('profile', profile('Limite Email', { P4: email }));
-    ok(again.status === 409 && again.json?.fatal === 'resume_needed' && again.json?.canStartNew === false, `one journey per address: starting again with ${email} offers to resume (409 resume_needed)`);
-  }
-  const wrongCode = await fetch(BASE + '/api/acces/code', { method: 'POST', headers: { 'content-type': 'application/json', 'x-forwarded-for': randomIp() }, body: JSON.stringify({ email: `${base}@example.com`, code: '000000' }) });
-  ok(wrongCode.status === 400 && !(wrongCode.headers.getSetCookie?.() ?? []).length, 'resume code: a wrong code opens nothing (400, no cookie)');
-  const other = await new Client().save('profile', profile('Limite Autre'));
+  const answerOf = (r) => { const { devCode, ...rest } = r.json ?? {}; return JSON.stringify([r.status, rest]); }; // devCode exists only on a dev server
+  // the profile asks for a code and creates nothing; the code typed creates the dossier
+  const first = await new Client().save('profile', profile('Limite Email', { P4: `${base}@example.com` }));
+  ok(first.status === 202 && first.json?.fatal === 'code_needed' && first.json?.ok === false, 'start: « Ton profil » answers code_needed (202), no dossier yet');
+  const wrongCode = await fetch(BASE + '/api/diag/verify', { method: 'POST', headers: { 'content-type': 'application/json', 'x-forwarded-for': randomIp() }, body: JSON.stringify({ email: `${base}@example.com`, code: '000000' }) });
+  ok(wrongCode.status === 400 && !(wrongCode.headers.getSetCookie?.() ?? []).length, 'start: a wrong code opens nothing (400, no cookie)');
+  const owner = new Client();
+  ok((await owner.save('profile', profile('Limite Email', { P4: `${base}@example.com` }))).json?.fatal === 'code_needed', 'start: asked again for the same address');
+  const typed = await owner.post('/api/diag/verify', { email: `${base}@example.com`, code: (await plantCode(`${base}@example.com`)) ?? '' });
+  ok(typed.status === 200 && typed.json?.ok === true && typed.json.next === 'diag1' && hasSession(owner), 'start: the code typed creates the dossier and opens the session');
+  // the same answer whether or not the address already has a dossier (a stranger learns nothing): a known mailbox (any « +tag », any case) and an unknown one
+  const known = await new Client().save('profile', profile('Limite Email', { P4: `${base}+a@example.com` }));
+  const unknown = await new Client().save('profile', profile('Limite Email', { P4: `unknown${RUN}@example.com` }));
+  ok(answerOf(known) === answerOf(unknown) && known.json?.fatal === 'code_needed' && !('canStartNew' in (known.json ?? {})), 'start: a known and an unknown address get the same answer');
+  // 3 codes per mailbox and hour: first, owner's second, + the +a above are three; the fourth is refused
+  const fourth = await new Client().save('profile', profile('Limite Email', { P4: `${base.toUpperCase()}+b@example.com` }));
+  ok(fourth.status === 429 && fourth.json?.fatal === 'email_rate_limited', `creation limit: a fourth code for one mailbox in an hour is refused (${fourth.status})`);
+  const other = await new Client().start(profile('Limite Autre'));
   ok(other.json?.ok === true, 'creation limit: another mailbox is not affected');
 
   const cookie = await coachCookie();
   if (cookie) {
     const list = await (await fetch(BASE + `/admin/candidates?q=${base}`, { headers: { cookie } })).text();
     const ids = new Set([...list.matchAll(/\/admin\/candidates\/(\d+)/g)].map((m) => m[1]));
-    ok(ids.size === 1, `one journey per address: the repeated starts created no candidate (${ids.size} for that mailbox, expected 1)`);
+    ok(ids.size === 1, `one journey per address: the repeated starts created no second candidate (${ids.size} for that mailbox, expected 1)`);
   } else console.log('SKIP  one journey per address: repeated starts create nothing (SESSION_SECRET not set)');
 
   // a typo elsewhere on the screen must not use up the mailbox allowance
   const typos = [];
   for (let i = 0; i < 4; i++) typos.push((await new Client().save('profile', profile('Limite Faute', { P4: `faute${RUN}@example.com`, P3: 'abc' }))).status);
   ok(typos.every((x) => x === 422), `creation limit: invalid screens answer 422 and are not counted (${typos.join(',')})`);
-  ok((await new Client().save('profile', profile('Limite Faute', { P4: `faute${RUN}@example.com` }))).json?.ok === true, 'creation limit: the corrected screen is then accepted');
+  ok((await new Client().start(profile('Limite Faute', { P4: `faute${RUN}@example.com` }))).json?.ok === true, 'creation limit: the corrected screen is then accepted');
+  const yop = await new Client().save('profile', profile('Limite Jetable', { P4: `jetable${RUN}@yopmail.com` }));
+  ok(yop.status === 422 && yop.json?.errors?.P4 === 'disposable_email', 'a disposable domain is refused before any code is sent');
 
-  // changing the address of an existing candidate counts like starting with it (the reminders would go to the new address): at most 3
-  // uses per mailbox and hour, the start above being the first
+  // changing the address of an existing candidate counts like starting with it (the reminders would go to the new address): a code to the
+  // new address, at most 3 per mailbox and hour
   const changer = new Client();
-  ok((await changer.save('profile', profile('Limite Change', { P4: `decoy${RUN}@example.com` }))).json?.ok === true, 'creation limit: a candidate starts with her own address');
+  ok((await changer.start(profile('Limite Change', { P4: `decoy${RUN}@example.com` }))).json?.ok === true, 'creation limit: a candidate starts with her own address');
+  const target = `chg${RUN}@example.com`;
   for (const n of [1, 2]) {
     const c = new Client();
-    await c.save('profile', profile(`Limite Change ${n}`, { P4: `decoy${n}${RUN}@example.com` }));
-    ok((await c.save('profile', profile(`Limite Change ${n}`, { P4: `${base}+d${n}@example.com` }))).json?.ok === true, `creation limit: change ${n} to that mailbox is accepted`);
+    await c.start(profile(`Limite Change ${n}`, { P4: `decoy${n}${RUN}@example.com` }));
+    const asked = await c.save('profile', profile(`Limite Change ${n}`, { P4: target }));
+    ok(asked.json?.fatal === 'code_needed', `creation limit: change ${n} to that mailbox asks for a code`);
   }
-  const toVictim = await changer.save('profile', profile('Limite Change', { P4: `${base}+d@example.com` }));
-  ok(toVictim.status === 429 && toVictim.json?.fatal === 'email_rate_limited', 'creation limit: changing to a mailbox already used three times is refused');
-  ok((await changer.save('profile', profile('Limite Change', { P4: `fresh${RUN}@example.com` }))).json?.ok === true, 'creation limit: changing to a free mailbox is accepted');
+  const toVictim = await changer.save('profile', profile('Limite Change', { P4: target }));
+  ok(toVictim.json?.fatal === 'code_needed', 'creation limit: the third use of that mailbox still asks for a code');
+  const toVictim4 = await changer.save('profile', profile('Limite Change', { P4: `CHG${RUN}+z@example.com` }));
+  ok(toVictim4.status === 429 && toVictim4.json?.fatal === 'email_rate_limited', 'creation limit: changing to a mailbox already used three times is refused');
+  // the change is applied only once the code is typed, and then every other device of that dossier is signed out
+  const otherDevice = new Client();
+  otherDevice.jar = { ...changer.jar };
+  ok((await otherDevice.get('/interet')).status === 200 && hasSession(otherDevice), 'change: her other device has a session before the change');
+  const fresh = `fresh${RUN}@example.com`;
+  const changed = await changer.start(profile('Limite Change', { P4: fresh }));
+  ok(changed.status === 200 && changed.json?.ok === true && hasSession(changer), 'change: the code sent to the new address applies it and gives this device a fresh session');
+  const stale = await fetch(BASE + '/plan', { headers: { cookie: otherDevice.cookie() }, redirect: 'manual' });
+  ok(stale.status === 307 && (stale.headers.get('location') ?? '').endsWith('/acces'), 'change: the other device was signed out when the address changed');
   const resaves = [];
   for (let i = 0; i < 4; i++) resaves.push((await changer.save('profile', profile('Limite Change', { P4: `Fresh${RUN}+x@example.com` }))).json?.ok === true);
-  ok(resaves.every(Boolean), 'creation limit: saving the same mailbox again (Back, then Next) costs nothing');
-  // one cookie must not be able to use up the allowance of any number of mailboxes: 5 changes per candidate and day (2 used above)
+  ok(resaves.every(Boolean), 'creation limit: saving the same mailbox again (Back, then Next) costs nothing and sends no code');
+  // one cookie must not be able to use up the allowance of any number of mailboxes: 5 change requests per candidate and day (3 used above)
   const moves = [];
-  for (let i = 1; i <= 4; i++) moves.push(await changer.save('profile', profile('Limite Change', { P4: `move${i}${RUN}@example.com` })));
-  ok(moves.slice(0, 3).every((m) => m.json?.ok === true) && moves[3].status === 429 && moves[3].json?.fatal === 'rate_limited', `creation limit: a candidate can change her address 5 times a day, the next one is refused (${moves.map((m) => m.status).join(',')})`);
+  for (let i = 1; i <= 3; i++) moves.push(await changer.save('profile', profile('Limite Change', { P4: `move${i}${RUN}@example.com` })));
+  ok(moves.slice(0, 2).every((m) => m.json?.fatal === 'code_needed') && moves[2].status === 429 && moves[2].json?.fatal === 'rate_limited', `creation limit: a candidate can ask to change her address 5 times a day, the next one is refused (${moves.map((m) => m.status).join(',')})`);
 
   const flood = new Client();
   let refusedAt = 0;
@@ -359,7 +413,7 @@ else {
   const bogus = await flood.save('profile', {});
   ok(bogus.status === 429 && bogus.json?.fatal === 'rate_limited', 'creation limit: a made-up cookie does not skip the limit');
   const member = new Client(); // started from her own address, then comes back from the flooded one: a real cookie is never blocked
-  ok((await member.save('profile', profile('Limite Membre'))).json?.ok === true, 'creation limit: a candidate starts from her own address');
+  ok((await member.start(profile('Limite Membre'))).json?.ok === true, 'creation limit: a candidate starts from her own address');
   member.ip = flood.ip;
   ok((await member.save('profile', profile('Limite Membre'))).json?.ok === true, 'creation limit: she can still save from an address that is over the limit (her cookie matches a candidate)');
 }
@@ -390,10 +444,11 @@ else {
   const r = await fetch(BASE + '/api/espace/repondre', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ proposalId: 1, response: 'approuvee' }) });
   ok(r.status === 401, 'space: answering needs a session');
   const c = new Client();
-  await c.save('profile', profile('Espace Test'));
+  await c.start(profile('Espace Test'));
   const x = await fetch(BASE + '/api/espace/repondre', { method: 'POST', headers: { 'content-type': 'application/json', cookie: c.cookie() }, body: JSON.stringify({ proposalId: 999999, response: 'approuvee' }) });
   ok(x.status === 409, 'space: a proposal that is not hers is refused');
 }
 
+if (sqlPromise) await (await sqlPromise).end();
 console.log(failures ? `\n${failures} FAILURE(S)` : '\nAll smoke checks passed');
 process.exit(failures ? 1 : 0);

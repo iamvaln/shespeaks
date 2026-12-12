@@ -194,10 +194,18 @@ const fr = {
     resetDraft: 'Régénérer depuis mes réponses',
     networkError: 'Impossible d’enregistrer pour le moment. Vérifie ta connexion et réessaie.',
     fatal: {
-      lost: 'Nous ne retrouvons plus ton formulaire. Si tu as reçu un email de SheSpeaks, ouvre le lien « Reprendre mon formulaire » ; sinon, recommence au premier écran.',
+      lost: 'Nous ne retrouvons plus ton formulaire. Si tu as déjà commencé, retrouve ton espace avec ton email et un code ; sinon, recommence au premier écran.',
       busy: 'Beaucoup de personnes utilisent cette connexion en ce moment. Réessaie un peu plus tard (cela peut aller jusqu’à une heure).',
-      emailBusy: 'Cette adresse email a déjà servi plusieurs fois à commencer le formulaire. Cherche dans ta boîte de réception (et tes spams) l’email « Reprendre mon formulaire » et ouvre son lien ; sinon, réessaie dans une heure.',
+      emailBusy: 'Cette adresse email a déjà servi plusieurs fois à commencer le formulaire. Cherche dans ta boîte de réception (et tes spams) l’email avec ton code ; sinon, réessaie dans une heure.',
       other: 'Un problème est survenu de notre côté. Réessaie dans un instant.',
+    },
+    code: {
+      title: 'Confirme ton email',
+      intro: (email: string): string => `On vient d’envoyer un code à 6 chiffres à ${email}. Tape-le ici : ton dossier est créé à ce moment-là. Pense à regarder tes courriers indésirables.`,
+      wrongAddress: 'Changer d’adresse',
+      chooseTitle: 'Cette adresse a déjà un dossier terminé',
+      chooseIntro: 'Tu peux ouvrir ton espace, ou commencer un nouveau parcours pour un autre événement.',
+      openSpace: 'Ouvrir mon espace',
     },
     fixErrors: 'Quelques réponses sont à corriger.',
     errors: {
@@ -592,10 +600,18 @@ const en: Dict = {
     resetDraft: 'Regenerate from my answers',
     networkError: 'Could not save right now. Check your connection and try again.',
     fatal: {
-      lost: 'We can’t find your form any more. If you received an email from SheSpeaks, open its “Resume my form” link; otherwise, start again from the first screen.',
+      lost: 'We can’t find your form any more. If you have already started, find your space with your email and a code; otherwise, start again from the first screen.',
       busy: 'Many people are using this connection right now. Try again a little later (it can take up to an hour).',
-      emailBusy: 'This email address has already been used several times to start the form. Look in your inbox (and spam) for the “Resume my form” email and open its link; otherwise, try again in an hour.',
+      emailBusy: 'This email address has already been used several times to start the form. Look in your inbox (and spam) for the email with your code; otherwise, try again in an hour.',
       other: 'Something went wrong on our side. Try again in a moment.',
+    },
+    code: {
+      title: 'Confirm your email',
+      intro: (email: string) => `We have just sent a 6-digit code to ${email}. Type it here: your dossier is created at that moment. Check your spam folder too.`,
+      wrongAddress: 'Use another address',
+      chooseTitle: 'This address already has a finished dossier',
+      chooseIntro: 'You can open your space, or start a new journey for another event.',
+      openSpace: 'Open my space',
     },
     fixErrors: 'A few answers need fixing.',
     errors: {

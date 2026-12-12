@@ -153,8 +153,8 @@ const profile: Screen = {
       required: true,
       label: L('Ton email', 'Your email'),
       help: L(
-        'On t’envoie la confirmation, ton plan de route et un lien pour reprendre si tu t’interromps. Utilise une adresse que tu consultes.',
-        'We send you the confirmation, your roadmap and a link to resume if you get interrupted. Use an address you actually check.',
+        'On t’envoie un code pour confirmer cette adresse, puis la confirmation et ton plan de route. Tu t’en serviras aussi pour retrouver ton espace si tu t’interromps. Utilise une adresse que tu consultes.',
+        'We send you a code to confirm this address, then the confirmation and your roadmap. You will use it to find your space again if you get interrupted. Use an address you actually check.',
       ),
     },
     {

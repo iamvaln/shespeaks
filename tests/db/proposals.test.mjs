@@ -630,7 +630,7 @@ test('the list shows where the exchanges stand for each candidate, as her fiche 
   }
 });
 
-test('the first screen does not start a second journey for an address that has one; another is allowed once all are finished', { skip }, async () => {
+test('the first screen starts nothing without a code; an address that has a journey gets the same answer and no second one', { skip }, async () => {
   const access = await import('../../src/lib/access.ts');
   const diag = await import('../../src/lib/diagnostic.ts');
   const sent = [];
@@ -638,17 +638,21 @@ test('the first screen does not start a second journey for an address that has o
   const box = `dup${crypto.randomBytes(3).toString('hex')}`;
   await raw`insert into devfest_events (city, name, event_date) values ('douala', 'Douala', to_char(current_date + 60, 'YYYY-MM-DD')) on conflict (city) do update set event_date = excluded.event_date`; // an event the form still offers, whatever the day the tests run
   const profile = { P1: 'Awa Test', P2: 'douala', P3: '+237 612 345 678', P4: `${box}@example.org`, P6: 'étudiante', P7: '1-3' };
-  const first = await diag.submitScreen(null, 'profile', profile, 'fr', '198.51.100.30');
-  assert.equal(first.ok, true, JSON.stringify(first));
-  const again = await diag.submitScreen(null, 'profile', { ...profile, P4: `${box.toUpperCase()}@example.org` }, 'fr', '198.51.100.31');
-  assert.deepEqual(again, { ok: false, errors: {}, fatal: 'resume_needed', canStartNew: false });
-  assert.equal(sent.length, 1, 'she receives her code');
-  assert.equal((await diag.submitScreen(null, 'profile', profile, 'fr', '198.51.100.31', true)).fatal, 'resume_needed', 'no second journey while one is unfinished');
-  await raw`update candidates set completed_at = now() at time zone 'utc' where token = ${first.token}`;
-  assert.equal((await diag.submitScreen(null, 'profile', profile, 'fr', '198.51.100.32')).canStartNew, true);
-  const other = await diag.submitScreen(null, 'profile', profile, 'fr', '198.51.100.32', true);
+  const count = async () => (await raw`select count(*)::int as n from candidates where lower(email) = ${box + '@example.org'}`)[0].n;
+  const first = await diag.submitScreen(undefined, 'profile', profile, 'fr', '198.51.100.30');
+  assert.deepEqual(first, { ok: false, errors: {}, fatal: 'code_needed' });
+  assert.equal(await count(), 0, 'nothing exists before the code');
+  assert.equal((await diag.completeProfileWithCode(profile.P4, sent.at(-1), '198.51.100.30', false)).ok, true);
+  const again = await diag.submitScreen(undefined, 'profile', { ...profile, P4: `${box.toUpperCase()}@example.org` }, 'fr', '198.51.100.31');
+  assert.deepEqual(again, first, 'the same answer for a known address');
+  assert.equal((await diag.completeProfileWithCode(profile.P4, sent.at(-1), '198.51.100.31', true)).ok, true, 'her unfinished dossier is opened, whatever she asks');
+  assert.equal(await count(), 1, 'no second journey while one is unfinished');
+  await raw`update candidates set completed_at = now() at time zone 'utc' where lower(email) = ${box + '@example.org'}`;
+  assert.deepEqual(await diag.submitScreen(undefined, 'profile', profile, 'fr', '198.51.100.32'), first);
+  assert.deepEqual(await diag.completeProfileWithCode(profile.P4, sent.at(-1), '198.51.100.32', false), { choose: true });
+  const other = await diag.completeProfileWithCode(profile.P4, sent.at(-1), '198.51.100.32', true);
   assert.equal(other.ok, true, 'another event, once all hers are finished, when she asks');
-  assert.equal((await raw`select count(*)::int as n from candidates where lower(email) = ${box + '@example.org'}`)[0].n, 2);
+  assert.equal(await count(), 2);
 });
 
 test('her choice carries what she imagines: required (one way to approach it), kept, shown to the coach by email', { skip }, async () => {
