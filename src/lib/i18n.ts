@@ -429,7 +429,7 @@ const en: Dict = {
     codeLabel: 'The code you received by email (6 digits)',
     codeSubmit: 'Sign in',
     codeWrong: 'This code doesn’t work: check the 6 digits, or ask for a new code (it is valid for 10 minutes).',
-    codeChange: 'This code confirms your new email: enter it on the "Your profile" page.',
+    codeChange: 'This code confirms your new email: enter it on the "About you" page.',
     codeResend: 'Send a new code',
     codeResent: 'Sent: check your inbox (and your spam folder).',
     resumeTitle: 'You have already started with this address',
