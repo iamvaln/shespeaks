@@ -100,3 +100,17 @@ test('too many tries from one address are slowed down', { skip }, async () => {
   for (let i = 0; i < 22; i++) last = await codes.verifyLoginCode({ purpose: 'candidate', email: 'a9@example.org', code: '000000', ip: '198.51.100.9' });
   assert.ok('retryAfterSec' in last);
 });
+
+test('concurrent wrong tries from many addresses use up the five tries; the right code then fails', { skip }, async () => {
+  const code = await codes.issueLoginCode({ purpose: 'candidate', email: 'b1@example.org' });
+  const wrong = other(code);
+  const rs = await Promise.all(Array.from({ length: 10 }, (_, n) => codes.verifyLoginCode({ purpose: 'candidate', email: 'b1@example.org', code: wrong, ip: `192.0.2.${n + 10}` })));
+  assert.ok(rs.every((r) => r.wrong));
+  assert.deepEqual(await codes.verifyLoginCode({ purpose: 'candidate', email: 'b1@example.org', code, ip: '192.0.2.99' }), { wrong: true });
+});
+
+test('concurrent tries with the right code open it once at most', { skip }, async () => {
+  const code = await codes.issueLoginCode({ purpose: 'coach', email: 'b2@example.org' });
+  const rs = await Promise.all(Array.from({ length: 6 }, (_, n) => codes.verifyLoginCode({ purpose: 'coach', email: 'b2@example.org', code, ip: `192.0.2.${n + 100}` })));
+  assert.equal(rs.filter((r) => r.ok).length, 1);
+});

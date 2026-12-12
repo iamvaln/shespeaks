@@ -43,17 +43,20 @@ export async function verifyLoginCode(i: { purpose: CodePurpose; email: string; 
   const typed = i.code.replace(/\s/g, '');
   if (!/^\d{6}$/.test(typed)) return { wrong: true };
   const mailbox = mailboxKey(i.email);
+  // Every try, right or wrong, spends one of the five tries atomically BEFORE the comparison: concurrent guesses cannot all read
+  // « attempts = 0 ». The claim below re-checks the limit and the expiry, so a code voided meanwhile cannot be redeemed.
   const live = await all<{ id: number; code_hash: string; payload: unknown }>(
-    `SELECT id, code_hash, payload FROM login_codes WHERE purpose=? AND mailbox=? AND used_at IS NULL
-       AND expires_at > (now() at time zone 'utc') AND attempts < ${CODE_MAX_TRIES}`, i.purpose, mailbox);
+    `UPDATE login_codes SET attempts=attempts+1 WHERE purpose=? AND mailbox=? AND used_at IS NULL
+       AND expires_at > (now() at time zone 'utc') AND attempts < ${CODE_MAX_TRIES} RETURNING id, code_hash, payload`, i.purpose, mailbox);
   const want = Buffer.from(codeHash(i.purpose, mailbox, typed));
   for (const l of live) {
     const b = Buffer.from(l.code_hash);
     if (want.length === b.length && crypto.timingSafeEqual(want, b)) {
-      const used = await get<{ id: number }>(`UPDATE login_codes SET used_at=(now() at time zone 'utc') WHERE id=? AND used_at IS NULL RETURNING id`, l.id);
+      const used = await get<{ id: number }>(
+        `UPDATE login_codes SET used_at=(now() at time zone 'utc') WHERE id=? AND used_at IS NULL AND attempts <= ${CODE_MAX_TRIES}
+           AND expires_at > (now() at time zone 'utc') RETURNING id`, l.id);
       return used ? { ok: true, payload: l.payload } : { wrong: true };
     }
   }
-  if (live.length) await run(`UPDATE login_codes SET attempts=attempts+1 WHERE id IN (${live.map((l) => Number(l.id)).join(',')})`);
   return { wrong: true };
 }
