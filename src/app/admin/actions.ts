@@ -2,7 +2,9 @@
 import { headers } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { revalidatePath } from 'next/cache';
-import { clearSession, consumeLoginToken, inviteCoach, requestLogin, requireCoach, setSession } from '@/lib/auth';
+import { inviteCoach, requestLogin, requireCoach, signInCoach } from '@/lib/auth';
+import { closeCoachSession, openCoachSession } from '@/lib/session-cookies';
+import { revokeCoachSessions } from '@/lib/sessions';
 import { all, get, insert, run, setSetting, STATUSES, tx, type SettingKey } from '@/lib/db';
 import { getCandidate, getRefs, getTracks, markUpdated, setStatus, type Candidate, type Coach } from '@/lib/data';
 import { healStuck, regenerateTracks } from '@/lib/diagnostic';
@@ -12,7 +14,7 @@ import type { AiProvider } from '@/lib/ai-topics';
 import { removeObject } from '@/lib/storage';
 import { selectPhoto } from '@/lib/photos';
 import { sendReminderNow } from '@/lib/reminders';
-import { checkVerifyRate, requestIp } from '@/lib/ratelimit';
+import { requestIp } from '@/lib/ratelimit';
 import { isEmail } from '@/lib/questions';
 import { clearDomainRulesCache, normaliseRuleDomain } from '@/lib/email-domains';
 import { forgetEmailsOf } from '@/lib/mail';
@@ -52,21 +54,25 @@ async function lockedReply(f: FormData, id: number): Promise<Reply | null> {
 }
 
 // ---- auth ----------------------------------------------------------------------
-export async function loginAction(_: unknown, f: FormData): Promise<{ sent: boolean; devLink?: string; retryMinutes?: number; email?: string }> {
+export type LoginState = { sent: boolean; devCode?: string; retryMinutes?: number; email?: string; wrong?: boolean };
+const retryMinutes = (sec: number) => Math.max(1, Math.ceil(sec / 60));
+export async function loginAction(_: unknown, f: FormData): Promise<LoginState> {
   const email = str(f, 'email');
   const r = await requestLogin(email, requestIp(await headers()));
-  if (r.retryAfterSec) return { sent: false, retryMinutes: Math.max(1, Math.ceil(r.retryAfterSec / 60)), email };
-  return { sent: true, devLink: r.devLink };
+  if (r.retryAfterSec) return { sent: false, retryMinutes: retryMinutes(r.retryAfterSec), email };
+  return { sent: true, email, ...(process.env.NODE_ENV === 'development' && r.devCode ? { devCode: r.devCode } : {}) };
 }
-export async function verifyAction(f: FormData) {
-  if (!(await checkVerifyRate(requestIp(await headers()))).ok) redirect('/admin/login?limited=1');
-  const coach = await consumeLoginToken(str(f, 'token'));
-  if (!coach) redirect('/admin/login?expired=1');
-  await setSession(coach!.id);
+/** The code typed on the second step: a session opens and she lands on the dashboard; otherwise the step stays with a message. */
+export async function verifyCodeAction(_: unknown, f: FormData): Promise<LoginState> {
+  const email = str(f, 'email');
+  const r = await signInCoach(email, str(f, 'code'), requestIp(await headers()));
+  if ('retryAfterSec' in r) return { sent: true, email, retryMinutes: retryMinutes(r.retryAfterSec) };
+  if ('wrong' in r) return { sent: true, email, wrong: true };
+  await openCoachSession(r.coachId);
   redirect('/admin');
 }
 export async function logoutAction() {
-  await clearSession();
+  await closeCoachSession(); // revokes the session on the server too
   redirect('/admin/login');
 }
 
@@ -346,14 +352,15 @@ export async function inviteCoachAction(f: FormData) {
   const coach = (await get<Coach>('SELECT * FROM coaches WHERE id=?', newId))!;
   const sent = await inviteCoach(coach, me.name);
   if (sent === 'sent') return back('/admin/coaches', `Invitation envoyée à ${email}`);
-  const why = sent === 'failed' ? 'l’envoi a échoué. Elle peut demander son lien depuis la page de connexion' : 'l’envoi d’emails n’est pas configuré';
-  return back('/admin/coaches', `${name} est ajoutée, mais l’email d’invitation n’est pas parti (détail dans la page Emails) : ${why}.`, true);
+  const why = sent === 'failed' ? 'l’envoi a échoué. Le coach peut se connecter depuis la page de connexion avec son email' : 'l’envoi d’emails n’est pas configuré';
+  return back('/admin/coaches', `${name} figure dans l’équipe, mais l’email d’invitation n’est pas parti (détail dans la page Emails) : ${why}.`, true);
 }
 export async function toggleCoachAction(f: FormData) {
   const me = await requireCoach();
   const id = num(f, 'id');
   if (id === me.id) return back('/admin/coaches', 'Tu ne peux pas désactiver ton propre accès', true);
   await run('UPDATE coaches SET active = 1 - active WHERE id=?', id);
+  if (!(await get('SELECT 1 FROM coaches WHERE id=? AND active=1', id))) await revokeCoachSessions(id); // deactivated: signed out at once
   return back('/admin/coaches', 'Accès mis à jour');
 }
 

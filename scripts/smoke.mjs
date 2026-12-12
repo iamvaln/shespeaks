@@ -48,18 +48,18 @@ const getSql = () => {
   return (sqlPromise ??= import('postgres').then((m) => m.default(process.env.DATABASE_URL, { max: 2, onnotice: () => {} })).catch((e) => { ok(false, `the postgres package loads (${e.message})`); process.exit(1); }));
 };
 /** Plants the code 123456 on the live code of an address: waits for the row the API issued first (issuing voids every unused code of the mailbox). */
-async function plantCode(email) {
+async function plantCode(email, purpose = 'candidate') {
   const sql = await getSql();
   if (!sql) return null;
   const mailbox = email.toLowerCase(); // the smoke's addresses carry no +tag or dots, so the app's mailboxKey leaves them as they are
   let issued = false;
   for (let k = 0; k < 40 && !issued; k++) {
-    issued = (await sql`select 1 from login_codes where purpose = 'candidate' and mailbox = ${mailbox} and used_at is null`).length > 0;
+    issued = (await sql`select 1 from login_codes where purpose = ${purpose} and mailbox = ${mailbox} and used_at is null`).length > 0;
     if (!issued) await new Promise((r) => setTimeout(r, 250));
   }
-  const hash = crypto.createHmac('sha256', process.env.SESSION_SECRET).update(`candidate:${mailbox}:123456`).digest('hex');
+  const hash = crypto.createHmac('sha256', process.env.SESSION_SECRET).update(`${purpose}:${mailbox}:123456`).digest('hex');
   // the row the API issued carries the pending answers: it is the one whose hash is replaced (a row of our own would carry none)
-  await sql`update login_codes set code_hash = ${hash} where purpose = 'candidate' and mailbox = ${mailbox} and used_at is null`;
+  await sql`update login_codes set code_hash = ${hash} where purpose = ${purpose} and mailbox = ${mailbox} and used_at is null`;
   return '123456';
 }
 
@@ -158,25 +158,42 @@ await run('D', 'Danielle Eto', [
   }
 }
 
-// a signed coach session (SESSION_SECRET is known to CI), for the checks that need to look at the coach space
-const sessionFor = (coachId) => {
-  const body = `${coachId}.${Math.floor(Date.now() / 1000) + 3600}`;
-  return `${body}.${crypto.createHmac('sha256', process.env.SESSION_SECRET).update(body).digest('base64url')}`;
+// a coach session, opened the way a coach does: her email on the login page, then the code. The code travels by email, so one of our
+// own is planted on the row the app issued (hash of 123456, the formula of login-codes.ts). Needs SESSION_SECRET and DATABASE_URL.
+const unescapeHtml = (v) => v.replace(/&quot;/g, '"').replace(/&#x27;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+const hiddenFields = (html) => [...html.matchAll(/<input[^>]*type="hidden"[^>]*>/g)].map((m) => [unescapeHtml(m[0].match(/name="([^"]*)"/)?.[1] ?? ''), unescapeHtml(m[0].match(/value="([^"]*)"/)?.[1] ?? '')]).filter(([n]) => n);
+const loginPost = async (path, fields, ip) => {
+  const fd = new FormData();
+  for (const [n, v] of fields) fd.append(n, v);
+  const r = await fetch(BASE + path, { method: 'POST', body: fd, headers: { 'x-forwarded-for': ip }, redirect: 'manual' });
+  return { status: r.status, location: r.headers.get('location') ?? '', text: await r.text(), cookies: (r.headers.getSetCookie?.() ?? []).map((c) => c.split(';')[0]).filter((c) => !c.endsWith('=')) };
 };
-async function coachCookie() {
-  if (!process.env.SESSION_SECRET) return '';
-  for (const id of [1, 2, 3]) {
-    const r = await fetch(BASE + '/admin', { headers: { cookie: `ss_admin=${sessionFor(id)}` }, redirect: 'manual' });
-    if (r.status === 200) return `ss_admin=${sessionFor(id)}`;
-  }
-  return '';
+/** Asks for a code on the login page; returns the code step's page (its hidden fields carry the verify action). */
+const askCode = async (email, ip) => {
+  const login = hiddenFields(await (await fetch(BASE + '/admin/login', { headers: { 'x-forwarded-for': ip } })).text());
+  return { asked: await loginPost('/admin/login', [...login, ['email', email]], ip), login };
+};
+let coachCookiePromise = null;
+function coachCookie() {
+  if (!process.env.SESSION_SECRET || !process.env.DATABASE_URL) return Promise.resolve('');
+  return (coachCookiePromise ??= (async () => {
+    const sql = await getSql();
+    const [row] = await sql`select email from coaches where active = 1 order by id limit 1`;
+    if (!row) return '';
+    const ip = randomIp();
+    const { asked } = await askCode(row.email, ip);
+    const step = hiddenFields(asked.text);
+    const code = await plantCode(row.email, 'coach');
+    const r = await loginPost('/admin/login', [...step.filter(([n]) => n !== 'email'), ['email', row.email], ['code', code]], ip);
+    return r.location.endsWith('/admin') ? r.cookies.join('; ') : '';
+  })());
 }
 
 // the coach space with a real session: hand-typed URLs, labels, track forms, simultaneous submissions
 if (!process.env.SESSION_SECRET) console.log('SKIP  coach session checks (SESSION_SECRET not set)');
 else {
   const cookie = await coachCookie();
-  ok(!!cookie, 'coach space: a signed session opens the dashboard');
+  ok(!!cookie, 'coach space: email + code open a session and the dashboard');
   const admin = async (path) => { const r = await fetch(BASE + path, { headers: { cookie }, redirect: 'manual' }); return { status: r.status, text: await r.text() }; };
   const ficheId = async (name) => Math.max(0, ...[...(await admin(`/admin/candidates?q=${encodeURIComponent(name)}`)).text.matchAll(/\/admin\/candidates\/(\d+)/g)].map((m) => Number(m[1])));
 
@@ -301,36 +318,39 @@ else {
     } finally { /* the connection is shared: closed at the end of the run */ }
   }
 }
-// coach login: public through the footer link, so the form and the link check must really be rate limited
+// coach login: public through the footer link, so the form and the code check must really be rate limited
 {
-  const unescape = (v) => v.replace(/&quot;/g, '"').replace(/&#x27;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
   // a random client IP per run (sent as x-forwarded-for: the proxy appends it, so it is the client address the limits see): re-running within 10 minutes must not share a counter
   const fakeIp = () => `198.51.100.${1 + Math.floor(Math.random() * 250)}`;
-  const hiddenFields = (html) => [...html.matchAll(/<input[^>]*type="hidden"[^>]*>/g)].map((m) => [unescape(m[0].match(/name="([^"]*)"/)?.[1] ?? ''), unescape(m[0].match(/value="([^"]*)"/)?.[1] ?? '')]).filter(([n]) => n);
-  const formPost = async (path, fields, ip) => {
-    const fd = new FormData();
-    for (const [n, v] of fields) fd.append(n, v);
-    const r = await fetch(BASE + path, { method: 'POST', body: fd, headers: { 'x-forwarded-for': ip }, redirect: 'manual' });
-    return { status: r.status, location: r.headers.get('location') ?? '', text: await r.text() };
-  };
+  const gone = await fetch(BASE + '/admin/verify?token=x', { redirect: 'manual' });
+  ok(gone.status === 404, 'coach login: the old /admin/verify link page is gone (404)');
+  const page = await (await fetch(BASE + '/admin/login')).text();
+  ok(/Recevoir mon code/.test(page) && !/Code reçu par email/.test(page), 'coach login: the first step asks for the email only');
 
   const ip = fakeIp();
   const email = `nobody-${Date.now()}@example.com`;
-  const login = hiddenFields(await (await fetch(BASE + '/admin/login', { headers: { 'x-forwarded-for': ip } })).text());
-  ok(login.length > 0, 'coach login: the form is a server action (hidden action fields found)');
   let neutral = 0;
-  for (let i = 1; i <= 5; i++) neutral += /lien de connexion vient de lui être envoyé/.test((await formPost('/admin/login', [...login, ['email', email]], ip)).text) ? 1 : 0;
-  ok(neutral === 5, 'coach login: 5 requests for an unknown address get the neutral confirmation');
-  const sixth = await formPost('/admin/login', [...login, ['email', email]], ip);
-  ok(/Trop de demandes de lien/.test(sixth.text) && !/vient de lui être envoyé/.test(sixth.text), 'coach login: the 6th request for the same address is refused');
+  let step2 = null;
+  for (let i = 1; i <= 5; i++) {
+    const { asked } = await askCode(email, ip);
+    if (/Code reçu par email/.test(asked.text) && /vient d’y être envoyé/.test(asked.text)) { neutral++; step2 = asked; }
+  }
+  ok(neutral === 5, 'coach login: 5 requests for an unknown address get the neutral code step');
+  const sixth = (await askCode(email, ip)).asked;
+  ok(/Trop de demandes de code/.test(sixth.text) && !/Code reçu par email/.test(sixth.text), 'coach login: the 6th request for the same address is refused');
+  if (process.env.DATABASE_URL && process.env.SESSION_SECRET) {
+    const sql = await getSql();
+    ok((await sql`select 1 from login_codes where purpose = 'coach' and mailbox = ${email}`).length === 0, 'coach login: an unknown address leaves no login_codes row');
+  }
 
+  // code tries: 20 per address and window, whatever the email typed; the 21st is limited
   const ip2 = fakeIp();
-  const verify = hiddenFields(await (await fetch(BASE + '/admin/verify?token=x', { headers: { 'x-forwarded-for': ip2 } })).text());
-  let expired = 0;
-  for (let i = 1; i <= 20; i++) expired += (await formPost('/admin/verify', [...verify, ['token', 'x']], ip2)).location.includes('expired=1') ? 1 : 0;
-  ok(expired === 20, 'login link: 20 invalid attempts are answered "expired"');
-  const limited = await formPost('/admin/verify', [...verify, ['token', 'x']], ip2);
-  ok(limited.location.includes('limited=1'), 'login link: the 21st attempt from the same IP is refused');
+  const step = hiddenFields((await askCode(`nobody2-${Date.now()}@example.com`, ip2)).asked.text).filter(([n]) => n !== 'email');
+  let wrong = 0;
+  for (let i = 1; i <= 20; i++) wrong += /Ce code n’est pas valable/.test((await loginPost('/admin/login', [...step, ['email', email], ['code', '000000']], ip2)).text) ? 1 : 0;
+  ok(wrong === 20, 'coach login: 20 wrong codes are answered « pas valable »');
+  const limited = await loginPost('/admin/login', [...step, ['email', email], ['code', '000000']], ip2);
+  ok(/Trop d’essais/.test(limited.text) && !limited.cookies.length, 'coach login: the 21st code try from the same IP is limited');
 }
 // Starting the form emails a code to the address typed, and reminders and the confirmation follow the address on the profile: at most 3
 // codes per mailbox and hour (« +tag » is the same mailbox), 5 address changes per candidate and day, and 30 attempts per address.

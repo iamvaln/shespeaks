@@ -107,6 +107,9 @@ export async function forgetEmailsOf(candidateId: number): Promise<void> {
 }
 
 /** Run email work after the HTTP response has been sent (Vercel keeps the function alive via waitUntil). */
+/** Tests (no request scope) and `next dev` (which hands the code back) run a mail job inline; a real request answers first, then sends. */
+export const runNow = (): boolean => process.env.NODE_ENV === 'test' || process.env.NODE_ENV === 'development' || !!process.env.NODE_TEST_CONTEXT;
+
 export function deferMail(job: () => Promise<unknown>) {
   try {
     after(job);
@@ -450,20 +453,10 @@ export function loginCodeEmail(code: string, loc: Locale, who: 'candidate' | 'co
     });
 }
 
-export function coachLogin(name: string, url: string): Built {
-  return build('Ton lien de connexion SheSpeaks', {
-    heading: `Bonjour ${first(name)}`,
-    paragraphs: ['Voici ton lien de connexion à l’espace coach. Il est valable 15 minutes et ne fonctionne qu’une fois.', 'Si tu n’as pas demandé ce lien, tu peux ignorer cet email.'],
-    cta: { label: 'Me connecter', url },
-    footer: 'SheSpeaks · espace coach',
-  });
-}
-
-export function coachInvite(name: string, invitedBy: string, url: string): Built {
-  return build('Tu es invitée à rejoindre SheSpeaks comme coach', {
+export function coachInvite(name: string, invitedBy: string, loginUrl: string): Built {
+  return build('Invitation à rejoindre SheSpeaks comme coach', {
     heading: `Bienvenue ${first(name)} !`,
-    paragraphs: [`${invitedBy} t’invite à rejoindre l’espace coach SheSpeaks pour accompagner des candidates jusqu’au jour J.`, 'Connecte-toi avec ton adresse email grâce au lien ci-dessous (valable 15 minutes). Pour les connexions suivantes, il suffira de saisir ton email sur la page de connexion.'],
-    cta: { label: 'Accéder à l’espace coach', url },
+    paragraphs: [`${invitedBy} t’invite à rejoindre l’espace coach SheSpeaks pour accompagner des candidates jusqu’au jour J.`, `Connecte-toi sur ${loginUrl} avec cette adresse email : tu recevras un code.`],
     footer: 'SheSpeaks · espace coach',
   });
 }

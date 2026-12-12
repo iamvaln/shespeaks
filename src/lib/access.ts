@@ -3,7 +3,7 @@
 import { all, run } from './db.ts';
 import { mailboxKey } from './contact.ts';
 import { issueLoginCode, verifyLoginCode } from './login-codes.ts';
-import { deferMail, loginCodeEmail, sendMail } from './mail.ts';
+import { deferMail, loginCodeEmail, runNow, sendMail } from './mail.ts';
 import { checkAccessRate } from './ratelimit.ts';
 import { getCandidate } from './data.ts';
 import type { Locale } from './questions.ts';
@@ -28,8 +28,6 @@ let sender: Sender = async (to, loc, code) => {
 /** Tests replace the sender to see what would be sent. */
 export const setAccessSender = (s: Sender) => { sender = s; };
 
-// tests (no request scope) and `next dev` (which hands the code back) run the job inline; a real request answers first, then sends
-const runNow = () => process.env.NODE_ENV === 'test' || process.env.NODE_ENV === 'development' || !!process.env.NODE_TEST_CONTEXT;
 /** Sends a code to an address (after the response in a real request). */
 export async function sendCandidateCode(to: string, loc: Locale, code: string): Promise<void> {
   if (runNow()) await sender(to, loc, code); else deferMail(() => sender(to, loc, code));
