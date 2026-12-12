@@ -374,15 +374,15 @@ export async function saveSettingsAction(f: FormData) {
 // ---- email domain rules ------------------------------------------------------------
 export async function saveDomainRuleAction(f: FormData) {
   const me = await requireCoach();
-  if (!str(f, 'domain')) return back('/admin/settings#domaines', 'Indique un domaine (par exemple exemple.org).', true);
+  if (!str(f, 'domain')) return back('/admin/settings', 'Indique un domaine (par exemple exemple.org).', true);
   const domain = normaliseRuleDomain(str(f, 'domain'));
-  if (!domain) return back('/admin/settings#domaines', `« ${str(f, 'domain').slice(0, 80)} » n’est pas un nom de domaine valide (par exemple exemple.org).`, true);
+  if (!domain) return back('/admin/settings', `« ${str(f, 'domain').slice(0, 80)} » n’est pas un nom de domaine valide (par exemple exemple.org).`, true);
   const kind = str(f, 'kind') === 'allow' ? 'allow' : 'block';
   const reason = oneLine(str(f, 'reason')).slice(0, 200) || null;
   await run(`INSERT INTO email_domain_rules (domain, kind, reason, created_by) VALUES ($1, $2, $3, $4) ON CONFLICT (domain) DO UPDATE SET kind = EXCLUDED.kind, reason = EXCLUDED.reason, created_by = EXCLUDED.created_by`, domain, kind, reason, me.id);
   clearDomainRulesCache();
   revalidatePath('/admin/settings');
-  return back('/admin/settings#domaines', `Règle enregistrée : ${domain} (${kind === 'allow' ? 'autorisé' : 'bloqué'}).`);
+  return back('/admin/settings', `Règle enregistrée : ${domain} (${kind === 'allow' ? 'autorisé' : 'bloqué'}).`);
 }
 export async function deleteDomainRuleAction(f: FormData) {
   await requireCoach();
@@ -390,7 +390,7 @@ export async function deleteDomainRuleAction(f: FormData) {
   if (Number.isInteger(id) && id > 0) await run('DELETE FROM email_domain_rules WHERE id = $1', id);
   clearDomainRulesCache();
   revalidatePath('/admin/settings');
-  return back('/admin/settings#domaines', 'Règle supprimée.');
+  return back('/admin/settings', 'Règle supprimée.');
 }
 
 /** Finishes the dossiers left « done » without an end date (the former two-step finish): same steps as the last screen, mails included. */
