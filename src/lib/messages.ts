@@ -1,9 +1,9 @@
 // Conversations between the coach and the candidate outside the proposals' buttons (migration 0017): a reply under one exchange, or a
-// message on its own. Each message is emailed to the other side; a candidate's message waits for the coach until she answers or marks it.
+// message on its own. Each message is emailed to the other side; a candidate's message waits for the coach until they answer or mark it.
 import { all, get, run } from './db.ts';
 import { getCandidate } from './data.ts';
 import { coachRecipients } from './diagnostic.ts';
-import { appUrl, candidateCoachMessage, coachCandidateMessage, sendMail } from './mail.ts';
+import { accessUrl, appUrl, candidateCoachMessage, coachCandidateMessage, sendMail } from './mail.ts';
 import { hit, rateKey } from './ratelimit.ts';
 
 export const MESSAGE_MAX = 2000;
@@ -49,7 +49,7 @@ export async function postMessage(i: { candidateId: number; author: 'coach' | 'c
     await run(`UPDATE messages SET handled_at=(now() at time zone 'utc') WHERE candidate_id=? AND author='candidate' AND handled_at IS NULL
       AND proposal_id IS NOT DISTINCT FROM ?::int`, c.id, proposalId);
     if (c.email) {
-      const m = candidateCoachMessage(c.name ?? '', `${appUrl()}/reprendre/${c.token}`, c.locale, body);
+      const m = candidateCoachMessage(c.name ?? '', accessUrl(), c.locale, body);
       await sendMail({ ...m, to: c.email, kind: 'candidate_message', candidateId: c.id });
     }
   } else {

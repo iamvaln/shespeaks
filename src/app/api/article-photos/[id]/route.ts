@@ -6,7 +6,7 @@ import { PHOTO_CACHE } from '@/lib/proof';
 
 export const dynamic = 'force-dynamic';
 
-// Images of published articles, to anyone; any article image to a signed-in coach (her draft preview). Anything else is a plain 404.
+// Images of published articles, to anyone; any article image to a signed-in coach (their draft preview). Anything else is a plain 404.
 export async function GET(_req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
   const v = await viewableArticlePhoto(Number((await ctx.params).id), !!(await getSessionCoach()));
   const data = v ? await getObject(v.photo.filename) : null;

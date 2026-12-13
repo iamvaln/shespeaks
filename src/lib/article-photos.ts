@@ -70,7 +70,7 @@ export async function articlePhotoFiles(articleId: number): Promise<string[]> {
   return (await all<{ filename: string }>('SELECT filename FROM article_photos WHERE article_id = ? ORDER BY num', articleId)).map((r) => r.filename);
 }
 
-/** What the image route may serve: an image of a published article to anyone; any article image to a signed-in coach (her preview). */
+/** What the image route may serve: an image of a published article to anyone; any article image to a signed-in coach (their preview). */
 export async function viewableArticlePhoto(photoId: number, coach: boolean): Promise<{ photo: ArticlePhoto; isPublic: boolean } | null> {
   if (!Number.isInteger(photoId) || photoId <= 0) return null;
   const row = await get<ArticlePhoto & { published: number }>(

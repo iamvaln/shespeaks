@@ -5,7 +5,7 @@ import { ResumeCode } from './ResumeCode';
 
 type State = 'idle' | 'busy' | AccessOutcome;
 
-type D = { email: string; send: string; sent: string; limited: string; retry: string; codeLabel: string; codeSubmit: string; codeWrong: string; codeResend: string; codeResent: string };
+type D = { email: string; send: string; sent: string; limited: string; retry: string; codeLabel: string; codeSubmit: string; codeWrong: string; codeChange: string; codeResend: string; codeResent: string };
 
 export function AccessForm({ d }: { d: D }) {
   const [state, setState] = useState<State>('idle');

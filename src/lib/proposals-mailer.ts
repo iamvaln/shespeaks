@@ -1,5 +1,5 @@
 // The real emails of the proposals flow, loaded by proposals.ts on first use (tests plug a recorder instead).
-import { appUrl, candidateChoiceSent, candidatePhotoRequested, candidateReadyToSubmit, candidateSubjectSent, coachCandidateAnswered, sendMail } from './mail.ts';
+import { accessUrl, appUrl, candidateChoiceSent, candidatePhotoRequested, candidateReadyToSubmit, candidateSubjectSent, coachCandidateAnswered, sendMail } from './mail.ts';
 import { eventFor, getCandidate } from './data.ts';
 import { coachRecipients } from './diagnostic.ts';
 import { fmtDate } from './i18n.ts';
@@ -10,7 +10,7 @@ export const realMailer: ProposalMailer = {
   async toCandidate(id, what) {
     const c = await getCandidate(id);
     if (!c?.email) return;
-    const url = `${appUrl()}/reprendre/${c.token}`;
+    const url = accessUrl();
     const name = c.name ?? '';
     let m;
     if (what === 'choix') m = candidateChoiceSent(name, url, c.locale);

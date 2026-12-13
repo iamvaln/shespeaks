@@ -126,7 +126,7 @@ export async function latestArticle(locale: Locale): Promise<PublicArticle | nul
   return (await load('a.published = 1', [], locale, 1))[0] ?? null;
 }
 
-/** An article's own page: published, or a draft when a coach asks (her preview); null otherwise, like an id that does not exist. */
+/** An article's own page: published, or a draft when a coach asks (their preview); null otherwise, like an id that does not exist. */
 export async function articleForPage(id: number, wanted: Locale, coach: boolean): Promise<PublicArticle | null> {
   if (!Number.isInteger(id) || id <= 0) return null;
   return (await load(`a.id = ?${coach ? '' : ' AND a.published = 1'}`, [id], wanted))[0] ?? null;

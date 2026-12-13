@@ -1,7 +1,9 @@
 // Data access for candidates, answers, tracks, subjects, events, refs.
-import crypto from 'node:crypto';
-import { all, get, getSetting, insert, run } from './db.ts';
-import { DEFAULT_ANGLES, DEFAULT_DOMAINS, OTHER_EVENT, type Answers, type Answer, type Option, type Refs, type Locale, type Branch } from './questions.ts';
+import { all, get, getSetting, insert, run, tx } from './db.ts';
+import { revokeCandidateSessions } from './sessions.ts';
+import { emailDomainAllowed } from './email-domains.ts';
+import { DICT } from './i18n.ts';
+import { DEFAULT_ANGLES, DEFAULT_DOMAINS, OTHER_EVENT, isEmail, type Answers, type Answer, type Option, type Refs, type Locale, type Branch } from './questions.ts';
 import { norm } from './text.ts';
 import { openEvents } from './calendar.ts';
 import { todayIso } from './dates.ts';
@@ -9,11 +11,11 @@ import type { DevfestEvent } from './roadmap.ts';
 
 export interface Candidate {
   id: number;
-  token: string;
   name: string | null;
   city: string | null;
   city_other: string | null;
   whatsapp: string | null;
+  email_verified_at: string | null;
   email: string | null;
   locale: Locale;
   talk_language: string | null;
@@ -83,8 +85,6 @@ export interface Coach {
   created_at: string;
 }
 
-export const newToken = () => crypto.randomBytes(24).toString('base64url');
-
 // ---- referentials ------------------------------------------------------------
 function parseRef(raw: string, fallback: Option[]): Option[] {
   const out: Option[] = [];
@@ -121,9 +121,8 @@ export async function getFormRefs(today = todayIso(), own?: Pick<Candidate, 'cit
 
 // ---- candidates --------------------------------------------------------------
 export const getCandidate = (id: number) => get<Candidate>('SELECT * FROM candidates WHERE id=?', id);
-export const getCandidateByToken = async (token: string) => (token ? get<Candidate>('SELECT * FROM candidates WHERE token=?', token) : undefined);
 
-/** Least-loaded active coach (with a single coach at launch this is always her). */
+/** Least-loaded active coach (with a single coach at launch this is always that coach). */
 export async function pickCoachId(): Promise<number | null> {
   const r = await get<{ id: number }>(
     `SELECT c.id FROM coaches c WHERE c.active=1
@@ -133,7 +132,7 @@ export async function pickCoachId(): Promise<number | null> {
 }
 
 export async function createCandidate(locale: Locale): Promise<Candidate> {
-  const id = await insert('INSERT INTO candidates (token, locale, coach_id) VALUES (?,?,?)', newToken(), locale, await pickCoachId());
+  const id = await insert('INSERT INTO candidates (locale, coach_id) VALUES (?,?)', locale, await pickCoachId());
   return (await getCandidate(id))!;
 }
 
@@ -183,6 +182,25 @@ export async function claimReminder(id: number, sent: number): Promise<boolean> 
     sent + 1, id, sent,
   );
   return n > 0;
+}
+
+/**
+ * An admin fixes a dossier's address (bounce, typo). Stored as the form stores it (trimmed, lowercase); the new address is not
+ * verified, and her sessions end, in one transaction. Only this dossier changes: several may share an email.
+ */
+export async function changeCandidateEmail(candidateId: number, email: string): Promise<{ ok: true; changed: boolean } | { ok: false; msg: string }> {
+  const e = email.trim().toLowerCase();
+  if (!isEmail(e)) return { ok: false, msg: "Cette adresse email n'est pas valide." };
+  const c = await getCandidate(candidateId);
+  if (!c) return { ok: false, msg: 'Candidate introuvable.' };
+  if ((c.email ?? '').trim().toLowerCase() === e) return { ok: true, changed: false };
+  if (!(await emailDomainAllowed(e))) return { ok: false, msg: DICT.fr.wiz.errors.disposable_email };
+  await tx(async () => {
+    await run('UPDATE candidates SET email=?, email_verified_at=NULL WHERE id=?', e, candidateId);
+    await setAnswers(candidateId, { P4: e }); // the form prefills from the answer, and a later profile save rewrites the column from it
+    await revokeCandidateSessions(candidateId);
+  });
+  return { ok: true, changed: true };
 }
 
 export async function setStatus(id: number, newStatus: string, author: string) {

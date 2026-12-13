@@ -110,7 +110,7 @@ async function seed(sql) {
     await sql`insert into coaches (name,email) values (${process.env.ADMIN_NAME || 'Coach'}, ${admin}) on conflict (email) do nothing`;
     log(`seed: first coach created (${admin})`);
   } else {
-    log(n > 0 ? `seed: coaches already exist (${n}), first coach not touched` : 'seed: ADMIN_EMAIL not set, no first coach created (the first login with ADMIN_EMAIL creates her)');
+    log(n > 0 ? `seed: coaches already exist (${n}), first coach not touched` : 'seed: ADMIN_EMAIL not set, no first coach created (the first login with ADMIN_EMAIL creates that coach)');
   }
 }
 

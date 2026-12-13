@@ -2,9 +2,11 @@
 import { headers } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { revalidatePath } from 'next/cache';
-import { clearSession, consumeLoginToken, inviteCoach, requestLogin, requireCoach, setSession } from '@/lib/auth';
+import { inviteCoach, requestLogin, requireCoach, signInCoach } from '@/lib/auth';
+import { closeCoachSession, openCoachSession } from '@/lib/session-cookies';
+import { revokeCoachSessions } from '@/lib/sessions';
 import { all, get, insert, run, setSetting, STATUSES, tx, type SettingKey } from '@/lib/db';
-import { getCandidate, getRefs, getTracks, markUpdated, setStatus, type Candidate, type Coach } from '@/lib/data';
+import { changeCandidateEmail, getCandidate, getRefs, getTracks, markUpdated, setStatus, type Candidate, type Coach } from '@/lib/data';
 import { healStuck, regenerateTracks } from '@/lib/diagnostic';
 import { suggestTracksFor } from '@/lib/ai-tracks';
 import { improveSubjectFor } from '@/lib/ai-subject-store';
@@ -12,8 +14,9 @@ import type { AiProvider } from '@/lib/ai-topics';
 import { removeObject } from '@/lib/storage';
 import { selectPhoto } from '@/lib/photos';
 import { sendReminderNow } from '@/lib/reminders';
-import { checkVerifyRate, requestIp } from '@/lib/ratelimit';
+import { requestIp } from '@/lib/ratelimit';
 import { isEmail } from '@/lib/questions';
+import { clearDomainRulesCache, normaliseRuleDomain } from '@/lib/email-domains';
 import { forgetEmailsOf } from '@/lib/mail';
 import { statusRefusal } from '@/lib/status';
 import { exchangeLock, LOCK_MESSAGE, markHandled, mayChooseTrack, tracksWriteRefusal, reopenExchanges, requestPhoto, sendChoice, sendSubject, validatePhoto } from '@/lib/proposals';
@@ -37,7 +40,7 @@ const back = (path: string, msg?: string, err = false): never => redirect(msg ? 
 export type Reply = { ok: boolean; msg: string };
 /**
  * The fiche's forms post with `_inline` (InlineForm): they get the message back and the page refreshes in place, so the coach stays
- * where she was and keeps what she typed in the other fields. Without it (no JavaScript), the usual redirect with a banner.
+ * where they were and keeps what they typed in the other fields. Without it (no JavaScript), the usual redirect with a banner.
  */
 const reply = (f: FormData, path: string, msg: string, err = false): Reply => {
   if (!f.has('_inline')) back(path, msg, err);
@@ -51,31 +54,35 @@ async function lockedReply(f: FormData, id: number): Promise<Reply | null> {
 }
 
 // ---- auth ----------------------------------------------------------------------
-export async function loginAction(_: unknown, f: FormData): Promise<{ sent: boolean; devLink?: string; retryMinutes?: number; email?: string }> {
+export type LoginState = { sent: boolean; devCode?: string; retryMinutes?: number; email?: string; wrong?: boolean };
+const retryMinutes = (sec: number) => Math.max(1, Math.ceil(sec / 60));
+export async function loginAction(_: unknown, f: FormData): Promise<LoginState> {
   const email = str(f, 'email');
   const r = await requestLogin(email, requestIp(await headers()));
-  if (r.retryAfterSec) return { sent: false, retryMinutes: Math.max(1, Math.ceil(r.retryAfterSec / 60)), email };
-  return { sent: true, devLink: r.devLink };
+  if (r.retryAfterSec) return { sent: false, retryMinutes: retryMinutes(r.retryAfterSec), email };
+  return { sent: true, email, ...(process.env.NODE_ENV === 'development' && r.devCode ? { devCode: r.devCode } : {}) };
 }
-export async function verifyAction(f: FormData) {
-  if (!(await checkVerifyRate(requestIp(await headers()))).ok) redirect('/admin/login?limited=1');
-  const coach = await consumeLoginToken(str(f, 'token'));
-  if (!coach) redirect('/admin/login?expired=1');
-  await setSession(coach!.id);
+/** The code typed on the second step: a session opens and the coach lands on the dashboard; otherwise the step stays with a message. */
+export async function verifyCodeAction(_: unknown, f: FormData): Promise<LoginState> {
+  const email = str(f, 'email');
+  const r = await signInCoach(email, str(f, 'code'), requestIp(await headers()));
+  if ('retryAfterSec' in r) return { sent: true, email, retryMinutes: retryMinutes(r.retryAfterSec) };
+  if ('wrong' in r) return { sent: true, email, wrong: true };
+  await openCoachSession(r.coachId);
   redirect('/admin');
 }
 export async function logoutAction() {
-  await clearSession();
+  await closeCoachSession(); // revokes the session on the server too
   redirect('/admin/login');
 }
 
 // ---- candidate ---------------------------------------------------------------
-// A fiche has tabs (?tab=…); an action sends the coach back to the tab she was on.
+// A fiche has tabs (?tab=…); an action sends the coach back to the tab they were on.
 const TABS = ['reponses', 'pistes', 'notes', 'photos', 'plan', 'site'];
 const cpath = (id: number, tab = '') => `/admin/candidates/${id}${TABS.includes(tab) ? `?tab=${tab}` : ''}`;
 
 /**
- * The « Suivi » card: status, coach and next follow-up date. Only what she changed since the page was loaded (the was_* fields)
+ * The « Suivi » card: status, coach and next follow-up date. Only what the coach changed since the page was loaded (the was_* fields)
  * is saved, so a page left open never overwrites what a colleague did meanwhile; a refused status does not block the rest.
  */
 export async function followUpAction(f: FormData) {
@@ -100,6 +107,18 @@ export async function followUpAction(f: FormData) {
   revalidatePath('/admin', 'layout'); // the menu counts the interests to process
   if (refused) return back(cpath(id, tab), changed.coach || changed.date ? `${refused} Le reste est enregistré.` : refused, true);
   return back(cpath(id, tab), 'Suivi enregistré');
+}
+
+/** « Corriger son email »: the new address has to be verified again (she asks for a code on /acces). */
+export async function changeCandidateEmailAction(f: FormData) {
+  await requireCoach();
+  const id = num(f, 'id');
+  const tab = str(f, 'tab');
+  const r = await changeCandidateEmail(id, str(f, 'email'));
+  if (!r.ok) return back(cpath(id, tab), r.msg, true);
+  if (!r.changed) return back(cpath(id, tab), 'Adresse inchangée.');
+  revalidatePath(`/admin/candidates/${id}`);
+  return back(cpath(id, tab), 'Email enregistré : il devra être vérifié de nouveau');
 }
 
 export async function addNoteAction(f: FormData) {
@@ -345,14 +364,15 @@ export async function inviteCoachAction(f: FormData) {
   const coach = (await get<Coach>('SELECT * FROM coaches WHERE id=?', newId))!;
   const sent = await inviteCoach(coach, me.name);
   if (sent === 'sent') return back('/admin/coaches', `Invitation envoyée à ${email}`);
-  const why = sent === 'failed' ? 'l’envoi a échoué. Elle peut demander son lien depuis la page de connexion' : 'l’envoi d’emails n’est pas configuré';
-  return back('/admin/coaches', `${name} est ajoutée, mais l’email d’invitation n’est pas parti (détail dans la page Emails) : ${why}.`, true);
+  const why = sent === 'failed' ? 'l’envoi a échoué. La connexion reste possible depuis la page de connexion, avec son email' : 'l’envoi d’emails n’est pas configuré';
+  return back('/admin/coaches', `${name} figure dans l’équipe, mais l’email d’invitation n’est pas parti (détail dans la page Emails) : ${why}.`, true);
 }
 export async function toggleCoachAction(f: FormData) {
   const me = await requireCoach();
   const id = num(f, 'id');
   if (id === me.id) return back('/admin/coaches', 'Tu ne peux pas désactiver ton propre accès', true);
   await run('UPDATE coaches SET active = 1 - active WHERE id=?', id);
+  if (!(await get('SELECT 1 FROM coaches WHERE id=? AND active=1', id))) await revokeCoachSessions(id); // deactivated: signed out at once
   return back('/admin/coaches', 'Accès mis à jour');
 }
 
@@ -368,6 +388,28 @@ export async function saveSettingsAction(f: FormData) {
   // show_tracks_to_candidates is no longer offered: the candidate only sees the frozen copies her coach sends (the row stays untouched)
   await setSetting('reminders_enabled', f.get('reminders_enabled') ? 'true' : 'false');
   return back('/admin/settings', 'Réglages enregistrés');
+}
+
+// ---- email domain rules ------------------------------------------------------------
+export async function saveDomainRuleAction(f: FormData) {
+  const me = await requireCoach();
+  if (!str(f, 'domain')) return back('/admin/settings', 'Indique un domaine (par exemple exemple.org).', true);
+  const domain = normaliseRuleDomain(str(f, 'domain'));
+  if (!domain) return back('/admin/settings', `« ${str(f, 'domain').slice(0, 80)} » n’est pas un nom de domaine valide (par exemple exemple.org).`, true);
+  const kind = str(f, 'kind') === 'allow' ? 'allow' : 'block';
+  const reason = oneLine(str(f, 'reason')).slice(0, 200) || null;
+  await run(`INSERT INTO email_domain_rules (domain, kind, reason, created_by) VALUES ($1, $2, $3, $4) ON CONFLICT (domain) DO UPDATE SET kind = EXCLUDED.kind, reason = EXCLUDED.reason, created_by = EXCLUDED.created_by`, domain, kind, reason, me.id);
+  clearDomainRulesCache();
+  revalidatePath('/admin/settings');
+  return back('/admin/settings', `Règle enregistrée : ${domain} (${kind === 'allow' ? 'autorisé' : 'bloqué'}).`);
+}
+export async function deleteDomainRuleAction(f: FormData) {
+  await requireCoach();
+  const id = num(f, 'id');
+  if (Number.isInteger(id) && id > 0) await run('DELETE FROM email_domain_rules WHERE id = $1', id);
+  clearDomainRulesCache();
+  revalidatePath('/admin/settings');
+  return back('/admin/settings', 'Règle supprimée.');
 }
 
 /** Finishes the dossiers left « done » without an end date (the former two-step finish): same steps as the last screen, mails included. */
@@ -553,7 +595,7 @@ const TRANSLATE_MESSAGE: Record<string, string> = {
 
 /**
  * « Proposer la traduction »: the source language as typed in the form (saved or not) → the other language, sent back to fill the form.
- * Nothing is saved here: she reads, corrects, then saves.
+ * Nothing is saved here: the coach reads, corrects, then saves.
  */
 export async function translateArticleAction(f: FormData): Promise<{ ok: true; translation: Translation; warnings: string[] } | { ok: false; msg: string }> {
   const coach = await requireCoach();

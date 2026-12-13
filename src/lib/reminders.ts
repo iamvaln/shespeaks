@@ -2,7 +2,7 @@
 // Idempotent: a candidate is "claimed" (counter bumped) before any email goes out, so overlapping runs never double-send.
 import { all, get, getSetting, run } from './db.ts';
 import { claimReminder, eventLabel, getCandidate, listEvents, type Candidate } from './data.ts';
-import { appUrl, candidateProposalReminder, candidateReminder, coachStalledDigest, sendMail, type StalledItem } from './mail.ts';
+import { accessUrl, appUrl, candidateProposalReminder, candidateReminder, coachStalledDigest, sendMail, type StalledItem } from './mail.ts';
 import { screenLabelFor, screenProgress, transmissionFor } from './progress.ts';
 import { coachRecipients } from './diagnostic.ts';
 import { mailboxKey } from './contact.ts';
@@ -64,14 +64,14 @@ export async function runReminders(now = new Date()): Promise<ReminderReport> {
     const box = c.email ? mailboxKey(c.email) : '';
     if (c.email && !mailedBoxes.has(box)) {
       mailedBoxes.add(box);
-      const m = candidateReminder({ name: c.name ?? '' }, `${appUrl()}/reprendre/${c.token}`, c.locale, prog);
+      const m = candidateReminder({ name: c.name ?? '' }, accessUrl(), c.locale, prog);
       await sendMail({ ...m, to: c.email, kind: `candidate_reminder_${tier}`, candidateId: c.id });
       report.candidateEmails++;
     }
     const item: StalledItem = {
       name: c.name ?? '', eventLabel: eventLabel(c, events), whatsapp: c.whatsapp ?? '', email: c.email, screenLabel: prog.label,
       hoursIdle: Math.round(hoursBetween(now, toDate(c.last_activity_at))), tier, url: `${appUrl()}/admin/candidates/${c.id}`,
-      waUrl: finishFormWhatsApp({ whatsapp: c.whatsapp, name: c.name, locale: c.locale, screenLabel: screenLabelFor(c, transmissionFor(c, events)), resumeUrl: `${appUrl()}/reprendre/${c.token}` }),
+      waUrl: finishFormWhatsApp({ whatsapp: c.whatsapp, name: c.name, locale: c.locale, screenLabel: screenLabelFor(c, transmissionFor(c, events)), accessUrl: accessUrl() }),
     };
     for (const r of await coachRecipients(c)) {
       const g = byRecipient.get(r.email) ?? { name: r.name, items: [] };
@@ -108,7 +108,7 @@ export async function remindPendingProposals(now = new Date()): Promise<number> 
     if (!c?.email || c.status === 'non_retenue') continue;
     const sub = await get<{ application_state: string | null }>('SELECT application_state FROM subjects WHERE candidate_id=?', c.id);
     if (countsAsSubmitted(c, sub?.application_state)) continue; // /plan shows « soumise » and no answer form: nothing to remind
-    const m = candidateProposalReminder(c.name ?? '', `${appUrl()}/reprendre/${c.token}`, c.locale);
+    const m = candidateProposalReminder(c.name ?? '', accessUrl(), c.locale);
     await sendMail({ ...m, to: c.email, kind: 'candidate_proposal_reminder', candidateId: c.id });
     sent++;
   }
@@ -123,7 +123,7 @@ export async function sendReminderNow(candidateId: number): Promise<'sent' | 'lo
   // one email a day: an automatic pass (or another manual reminder) already wrote to her or to her mailbox today
   const mailed = await mailedToday(todayIso());
   if (mailed.ids.has(c.id) || mailed.boxes.has(mailboxKey(c.email))) return 'today';
-  const m = candidateReminder({ name: c.name ?? '' }, `${appUrl()}/reprendre/${c.token}`, c.locale, screenProgress(c, transmissionFor(c, await listEvents())));
+  const m = candidateReminder({ name: c.name ?? '' }, accessUrl(), c.locale, screenProgress(c, transmissionFor(c, await listEvents())));
   const status = await sendMail({ ...m, to: c.email, kind: 'candidate_reminder_manual', candidateId });
   // it counts as a reminder (#47): the automatic run waits the usual interval after it instead of mailing her again a minute later
   if (status === 'sent' || status === 'logged') {

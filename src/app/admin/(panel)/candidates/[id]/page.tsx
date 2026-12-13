@@ -33,7 +33,7 @@ import { currentSubject } from '@/lib/ai-subject';
 import { getSubjectProposal } from '@/lib/ai-subject-store';
 import { UseInField } from '@/components/UseInField';
 import { initials, wordCount } from '@/lib/text';
-import { appUrl } from '@/lib/mail';
+import { accessUrl } from '@/lib/mail';
 import { admissionOpen } from '@/lib/calendar';
 import { ficheTabs, tracksInOwnTab } from '@/lib/fiche-tabs';
 import { SiteTab } from './SiteTab';
@@ -43,7 +43,7 @@ import { getSetting } from '@/lib/db';
 import { CHOOSE_AFTER_HER, journeyOf, listProposals, lockOf, LOCK_MESSAGE, needsChoice, NEEDS_CHOICE } from '@/lib/proposals';
 import { ideaLines, journeyState, STATUS_OF_STEP, TRACKS_CLOSED_MESSAGE, tracksClosed, WAITING_SR, type ChoicePayload, type PhotoPayload, type Proposal, type SubjectPayload } from '@/lib/journey';
 import {
-  addNoteAction, admitLateAction, deleteCandidateAction, followUpAction, improveSubjectAction, markHandledAction, messageAction, remindNowAction, reopenExchangesAction, reopenExchangesRedirectAction, requestPhotoAction, saveSubjectAction, selectPhotoAction,
+  addNoteAction, admitLateAction, deleteCandidateAction, changeCandidateEmailAction, followUpAction, improveSubjectAction, markHandledAction, messageAction, remindNowAction, reopenExchangesAction, reopenExchangesRedirectAction, requestPhotoAction, saveSubjectAction, selectPhotoAction,
   sendChoiceAction, sendSubjectAction, suggestTracksAction, trackAction, validatePhotoAction,
 } from '../../../actions';
 
@@ -113,7 +113,7 @@ export default async function Fiche({ params, searchParams }: { params: Promise<
   // her form is not finished and still open: the coach can nudge her on WhatsApp with a message ready to send (#47)
   const asks = asksTransmission(c.city, refs); // her event asks the transmission questions: the step count, the resume screen, the nudge
   const nudgeUrl = !c.completed_at && (await admission(c)).open
-    ? finishFormWhatsApp({ whatsapp: c.whatsapp, name: c.name, locale: c.locale, screenLabel: screenLabelFor(c, asks), resumeUrl: `${appUrl()}/reprendre/${c.token}` })
+    ? finishFormWhatsApp({ whatsapp: c.whatsapp, name: c.name, locale: c.locale, screenLabel: screenLabelFor(c, asks), accessUrl: accessUrl() })
     : null;
   const subjectReady = !!subject?.title?.trim() && !!subject?.abstract?.trim();
   const waitsForChoice = needsChoice(c.branch, exchanges); // A and B: « Choisir » and the send of the subject are greyed until she has chosen one of the tracks sent
@@ -343,7 +343,7 @@ export default async function Fiche({ params, searchParams }: { params: Promise<
         <div className="a-actions">
           <a className="a-btn is-ghost a-jump" href="#suivi">Suivi ↓</a>
           {wa && <a className="a-btn is-amber" href={`https://wa.me/${wa}`} target="_blank" rel="noopener noreferrer"><Icon name="message" />Écrire sur WhatsApp</a>}
-          {wa && <a className="a-btn is-ghost" href={`https://wa.me/${wa}?text=${encodeURIComponent(`${c.locale === 'en' ? `Hello ${c.name?.split(' ')[0] ?? ''}, here is your personal link to get back to your SheSpeaks space: ` : `Bonjour ${c.name?.split(' ')[0] ?? ''}, voici ton lien personnel pour retrouver ton espace SheSpeaks : `}${appUrl()}/reprendre/${c.token}`)}`} target="_blank" rel="noopener noreferrer">Envoyer son lien d’accès sur WhatsApp</a>}
+          {wa && <a className="a-btn is-ghost" href={`https://wa.me/${wa}?text=${encodeURIComponent(c.locale === 'en' ? `Hello ${c.name?.split(' ')[0] ?? ''}, to get back to your SheSpeaks space, sign in with your email at ${accessUrl()}: you will receive a code.` : `Bonjour ${c.name?.split(' ')[0] ?? ''}, pour retrouver ton espace SheSpeaks, connecte-toi avec ton email sur ${accessUrl()} : tu recevras un code.`)}`} target="_blank" rel="noopener noreferrer">Lui rappeler comment se connecter (WhatsApp)</a>}
           {c.email && <a className="a-btn is-ghost" href={`mailto:${c.email}`}><Icon name="mail" />Envoyer un email</a>}
           {!c.completed_at && (c.admitted_late_at || formClosed) && (
             <form action={admitLateAction}>
@@ -679,7 +679,7 @@ export default async function Fiche({ params, searchParams }: { params: Promise<
           <Fold id="h-contact" title="Contact">
             <dl className="a-dl">
               <dt>WhatsApp</dt><dd>{wa ? <a href={`https://wa.me/${wa}`} target="_blank" rel="noopener noreferrer">{c.whatsapp}</a> : '—'}</dd>
-              <dt>Email</dt><dd>{c.email ? <a href={`mailto:${c.email}`}>{c.email}</a> : '—'}</dd>
+              <dt>Email</dt><dd>{c.email ? <a href={`mailto:${c.email}`}>{c.email}</a> : '—'}{c.email && <><br /><span className="a-sub">{c.email_verified_at ? `Email vérifié le ${fmtDate(c.email_verified_at, 'fr')}` : 'Email non vérifié'}</span></>}</dd>
               <dt>Rôle</dt><dd>{c.role || '—'}</dd>
               <dt>Ancienneté</dt><dd>{fmtVal(question('profile', 'P7'), a['P7'])}</dd>
               <dt>Langue du talk</dt><dd>{fmtVal(question('diag2', 'P5'), a['P5'])}</dd>
@@ -692,7 +692,7 @@ export default async function Fiche({ params, searchParams }: { params: Promise<
           <Fold id="h-suivi" anchor="suivi" title="Suivi" bodyClassName="">
             <form key={`${c.status}|${c.coach_id ?? ''}|${c.next_point_date ?? ''}`} action={followUpAction} className="a-stack">
               <input type="hidden" name="id" value={id} /><input type="hidden" name="tab" value={tab === 'sujet' ? '' : tab} />
-              {/* what the page showed: only a field she changes is saved, so a page left open never overwrites what a colleague did meanwhile */}
+              {/* what the page showed: only a field the coach changes is saved, so a page left open never overwrites what a colleague did meanwhile */}
               <input type="hidden" name="was_status" value={c.status} /><input type="hidden" name="was_coach" value={c.coach_id ?? ''} /><input type="hidden" name="was_date" value={c.next_point_date ?? ''} />
               <div className="a-stack" style={{ gap: 6 }}>
                 <label className="a-label" htmlFor="suivi-status">Statut</label>
@@ -702,6 +702,13 @@ export default async function Fiche({ params, searchParams }: { params: Promise<
               <label className="a-label">Coach assignée {coach && !coach.active ? '(accès désactivé)' : ''}<select className="a-select-f" name="coach_id" defaultValue={c.coach_id ?? ''}><option value="">— aucune —</option>{coaches.map((x) => <option key={x.id} value={x.id}>{x.name}{x.id === me.id ? ' (toi)' : ''}</option>)}</select></label>
               <label className="a-label">Prochain point<input className="a-input" type="date" name="next_point_date" defaultValue={c.next_point_date ?? ''} /></label>
               <button className="a-btn">Enregistrer le suivi</button>
+            </form>
+            <form action={changeCandidateEmailAction} className="a-stack" style={{ marginTop: 16 }}>
+              <input type="hidden" name="id" value={id} /><input type="hidden" name="tab" value={tab === 'sujet' ? '' : tab} />
+              <label className="a-label" htmlFor="suivi-email">Corriger son email</label>
+              <input id="suivi-email" className="a-input" type="email" name="email" required autoComplete="off" defaultValue={c.email ?? ''} aria-describedby="suivi-email-hint" />
+              <span id="suivi-email-hint" className="a-sub" style={{ whiteSpace: 'normal', fontWeight: 400 }}>La nouvelle adresse devra être vérifiée de nouveau : elle demandera un code sur la page de connexion. Ses connexions en cours se ferment.</span>
+              <button className="a-btn">Corriger l’email</button>
             </form>
           </Fold>
 
