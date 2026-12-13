@@ -41,8 +41,8 @@ after(async () => {
 
 async function candidate({ branch = 'C', completed = true, answers = {} } = {}) {
   const token = crypto.randomBytes(8).toString('hex');
-  const [{ id }] = await raw`insert into candidates (token, name, email, branch, status, current_screen, completed_at)
-    values (${token}, 'Test', ${token + '@example.org'}, ${branch}, 'diagnostic_recu', 'done', ${completed ? raw`now() at time zone 'utc'` : null}) returning id`;
+  const [{ id }] = await raw`insert into candidates (name, email, branch, status, current_screen, completed_at)
+    values ('Test', ${token + '@example.org'}, ${branch}, 'diagnostic_recu', 'done', ${completed ? raw`now() at time zone 'utc'` : null}) returning id`;
   await data.setAnswers(id, { P5: 'fr', P6: 'DevOps junior', C1: 'Mon pipeline CI', 'C-abstract': 'Je raconte mon premier pipeline.', C3: 'Pourquoi automatiser', ...answers });
   return id;
 }

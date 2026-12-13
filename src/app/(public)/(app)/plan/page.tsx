@@ -1,6 +1,7 @@
 import { redirect } from 'next/navigation';
 import type { Metadata } from 'next';
-import { getCandidateFromCookie, getLocale } from '@/lib/locale';
+import { getLocale } from '@/lib/locale';
+import { getCandidateSessionInfo } from '@/lib/session-cookies';
 import { eventLabelFor, eventFor, getAnswers, getPhotos, getSubject } from '@/lib/data';
 import { buildRoadmap } from '@/lib/roadmap';
 import { RoadmapView } from '@/components/RoadmapView';
@@ -11,7 +12,7 @@ import { journeyOf, listProposals } from '@/lib/proposals';
 import { listMessages } from '@/lib/messages';
 import type { SubjectPayload } from '@/lib/journey';
 import { JourneyPanel } from '@/components/JourneyPanel';
-import { appUrl } from '@/lib/mail';
+import { dossiersOfProven } from '@/lib/access';
 
 export const dynamic = 'force-dynamic';
 export async function generateMetadata(): Promise<Metadata> {
@@ -21,10 +22,11 @@ export async function generateMetadata(): Promise<Metadata> {
 export default async function PlanPage({ searchParams }: { searchParams: Promise<{ done?: string }> }) {
   const sp = await searchParams;
   const locale = await getLocale();
-  const c = await getCandidateFromCookie();
+  const { candidate: c, mailboxProven } = await getCandidateSessionInfo();
   if (!c) redirect('/acces');
   if (!c.completed_at || !c.branch) redirect('/interet');
   const d = t(locale).plan;
+  const others = (await dossiersOfProven(c, mailboxProven)).filter((r) => r.id !== c.id).length;
   const [answers, sub, photos, ev, j, proposals, messages] = await Promise.all([getAnswers(c.id), getSubject(c.id), getPhotos(c.id), eventFor(c), journeyOf(c.id), listProposals(c.id), listMessages(c.id)]);
   const rm = buildRoadmap({
     answers, branch: c.branch, locale,
@@ -59,11 +61,11 @@ export default async function PlanPage({ searchParams }: { searchParams: Promise
 
         <PlanPhotos initial={photos.map((p) => ({ id: p.id, width: p.width, height: p.height, size: p.size }))} consent={!!c.consent_photo} locale={locale} />
 
-        {c.email ? (
-          <p className="small">{d.bookmarkEmail}</p>
-        ) : (
-          <p className="small">{d.bookmark} <span className="muted" style={{ wordBreak: 'break-all' }}>{`${appUrl()}/reprendre/${c.token}`}</span></p>
-        )}
+        <p className="small">{d.bookmarkEmail}</p>
+        <div className="row" style={{ gap: 16, flexWrap: 'wrap' }}>
+          {others > 0 && <a className="small" href="/acces/dossier">{d.switchDossier}</a>}
+          <form method="post" action="/api/acces/sortir"><button type="submit" className="link-btn small">{d.signOut}</button></form>
+        </div>
       </div>
     </div>
   );

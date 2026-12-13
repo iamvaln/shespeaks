@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from 'next/server';
-import { getCandidateFromCookie } from '@/lib/locale';
+import { getCandidateFromSession } from '@/lib/session-cookies';
 import { answerProposal } from '@/lib/proposals';
 import { COMMENT_MAX, type ProposalResponse } from '@/lib/journey';
 
@@ -8,7 +8,7 @@ const RESPONSES = ['choisie', 'aucune', 'approuvee', 'changements'];
 const refuse = (error: string) => NextResponse.json({ error }, { status: 409 });
 
 export async function POST(req: NextRequest) {
-  const c = await getCandidateFromCookie();
+  const c = await getCandidateFromSession();
   if (!c) return NextResponse.json({ error: 'no_session' }, { status: 401 });
   const b = (await req.json().catch(() => null)) as { proposalId?: unknown; response?: unknown; choice?: unknown; comment?: unknown; ideas?: unknown } | null;
   if (!b || typeof b !== 'object') return refuse('Réponse non valide.');

@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { get } from '@/lib/db';
 import type { Photo } from '@/lib/data';
-import { getCandidateFromCookie } from '@/lib/locale';
+import { getCandidateFromSession } from '@/lib/session-cookies';
 import { getSessionCoach } from '@/lib/auth';
 import { getObject, signedReadUrl, storageMode } from '@/lib/storage';
 
@@ -12,7 +12,7 @@ export async function GET(_req: NextRequest, ctx: { params: Promise<{ id: string
   const { id } = await ctx.params;
   const photo = await get<Photo>('SELECT * FROM photos WHERE id=?', Number(id));
   if (!photo) return new NextResponse('Not found', { status: 404 });
-  const owner = await getCandidateFromCookie();
+  const owner = await getCandidateFromSession();
   const allowed = owner?.id === photo.candidate_id || !!(await getSessionCoach());
   if (!allowed) return new NextResponse('Forbidden', { status: 403 });
   if (storageMode() === 'supabase') {

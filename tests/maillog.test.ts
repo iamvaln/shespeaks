@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { logText } from '../src/lib/maillog.ts';
+import { logText, logSubject } from '../src/lib/maillog.ts';
 
 const TOKEN = 'WRGZX_BJx3jplOT38fwmdnJvXScFsZdZn2FN0vjLjcM';
 
@@ -16,4 +16,13 @@ test('email log: every other email is kept as it is', () => {
   const text = `Ton lien : https://shespeaks.example/reprendre/${TOKEN}`;
   for (const kind of ['candidate_started', 'candidate_confirmation', 'candidate_reminder_1', 'coach_new_diagnostic'])
     assert.equal(logText({ kind, text }), text, kind);
+});
+
+test('email log: login codes are masked in subject and text, for candidates and coaches', () => {
+  for (const kind of ['candidate_code', 'coach_code']) {
+    assert.equal(logSubject({ kind, subject: 'Ton code SheSpeaks : 123456' }), 'Ton code SheSpeaks : ••••••', kind);
+    assert.equal(logText({ kind, text: 'Code 654321 et 007007.' }), 'Code •••••• et ••••••.', kind);
+  }
+  assert.equal(logSubject({ kind: 'candidate_started', subject: 'Code 123456' }), 'Code 123456');
+  assert.equal(logText({ kind: 'candidate_started', text: '123456' }), '123456');
 });

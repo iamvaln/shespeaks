@@ -42,8 +42,8 @@ after(async () => {
 /** A completed branch-A candidate with the answers the templates use. */
 async function candidate() {
   const token = crypto.randomBytes(8).toString('hex');
-  const [{ id }] = await raw`insert into candidates (token, name, email, branch, status, current_screen, completed_at)
-    values (${token}, 'Test', ${token + '@example.org'}, 'A', 'diagnostic_recu', 'done', now() at time zone 'utc') returning id`;
+  const [{ id }] = await raw`insert into candidates (name, email, branch, status, current_screen, completed_at)
+    values ('Test', ${token + '@example.org'}, 'A', 'diagnostic_recu', 'done', now() at time zone 'utc') returning id`;
   await data.setAnswers(id, {
     P5: 'fr', A2: ['mobile', 'web'], A3: 'Flutter, Firebase', A7: ['demo', 'lecons'],
     A4: 'Un bug tenace sur la synchronisation hors-ligne', A5: 'les tests', A6: 'les bases',
@@ -105,8 +105,8 @@ test('suggestions made by the AI are not touched by the template regeneration', 
 
 test('sending her form makes no track: the coach generates them from the fiche, after her orientations', { skip }, async () => {
   const token = crypto.randomBytes(8).toString('hex');
-  const [{ id }] = await raw`insert into candidates (token, name, email, branch, status, current_screen)
-    values (${token}, 'Test', ${token + '@example.org'}, 'A', 'en_cours', 'a2') returning id`;
+  const [{ id }] = await raw`insert into candidates (name, email, branch, status, current_screen)
+    values ('Test', ${token + '@example.org'}, 'A', 'en_cours', 'a2') returning id`;
   await data.setAnswers(id, { P5: 'fr', A2: ['mobile'], A3: 'Flutter', A7: ['demo'], A4: 'Un bug tenace sur la synchronisation hors-ligne' });
   await diagnostic.completeDiagnostic(id);
   assert.equal((await tracks(id)).length, 0, 'nothing generated at the end of the form');

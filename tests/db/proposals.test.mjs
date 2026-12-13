@@ -36,8 +36,8 @@ after(async () => {
 
 async function candidate(branch = 'A') {
   const token = crypto.randomBytes(8).toString('hex');
-  const [{ id }] = await raw`insert into candidates (token, name, email, branch, status, current_screen, completed_at)
-    values (${token}, 'Test', ${token + '@example.org'}, ${branch}, 'diagnostic_recu', 'done', now() at time zone 'utc') returning id`;
+  const [{ id }] = await raw`insert into candidates (name, email, branch, status, current_screen, completed_at)
+    values ('Test', ${token + '@example.org'}, ${branch}, 'diagnostic_recu', 'done', now() at time zone 'utc') returning id`;
   return id;
 }
 async function retained(id, n = 3) {
@@ -162,14 +162,14 @@ test('non-integer ids are refused without throwing', { skip }, async () => {
   }
 });
 
-test('/acces: one email listing every journey of the same mailbox; same answer for an unknown address; rate limited', { skip }, async () => {
+test('/acces: one code email for a mailbox with dossiers; same answer for an unknown address; rate limited', { skip }, async () => {
   const access = await import('../../src/lib/access.ts');
   const sent = [];
-  access.setAccessSender(async (to, entries, loc) => { sent.push({ to, n: entries.length, loc }); });
+  access.setAccessSender(async (to, loc) => { sent.push({ to, loc }); });
   const box = `box${crypto.randomBytes(3).toString('hex')}`;
-  await raw`insert into candidates (token, name, email, locale) values (${crypto.randomBytes(8).toString('hex')}, 'A', ${box + '@gmail.com'}, 'fr'), (${crypto.randomBytes(8).toString('hex')}, 'A2', ${box + '+x@gmail.com'}, 'fr')`;
+  await raw`insert into candidates (name, email, locale) values ('A', ${box + '@gmail.com'}, 'fr'), ('A2', ${box + '+x@gmail.com'}, 'fr')`;
   assert.deepEqual(await access.requestAccess(`${box}@gmail.com`, '198.51.100.9'), {});
-  assert.deepEqual(sent, [{ to: `${box}@gmail.com`, n: 2, loc: 'fr' }]);
+  assert.deepEqual(sent, [{ to: `${box}@gmail.com`, loc: 'fr' }]);
   assert.deepEqual(await access.requestAccess('nobody@example.org', '198.51.100.9'), {});
   assert.equal(sent.length, 1, 'nothing sent for an unknown address');
   let limited;
@@ -384,7 +384,7 @@ test('« Suivi »: a status that is passed is refused (against the database), th
   await raw`update candidates set status = 'non_retenue' where id = ${id}`;
   assert.equal(await S.statusRefusal(id, 'diagnostic_recu'), null, 'taken back to « Intérêt reçu »');
   assert.match(await S.statusRefusal(id, 'retenue'), /seul « Intérêt reçu »/);
-  const unfinished = (await raw`insert into candidates (token, name, branch, status, current_screen) values (${crypto.randomBytes(8).toString('hex')}, 'Pas finie', 'A', 'en_cours', 'p1') returning id`)[0].id;
+  const unfinished = (await raw`insert into candidates (name, branch, status, current_screen) values ('Pas finie', 'A', 'en_cours', 'p1') returning id`)[0].id;
   assert.match(await S.statusRefusal(unfinished, 'diagnostic_recu'), /formulaire n’est pas terminé/);
   assert.equal(await S.statusRefusal(unfinished, 'non_retenue'), null);
   // an unfinished form that was set to « Non retenue » is taken back to « En cours », never to « Intérêt reçu » (the detour would bypass the rule)
@@ -595,7 +595,7 @@ test('the list shows where the exchanges stand for each candidate, as her fiche 
   const fresh = await candidate('A');
   const sent = await candidate('A'); await retained(sent, 2); await P.sendChoice(sent, 1);
   const withSubject = await candidate('C'); await raw`insert into subjects (candidate_id, title, abstract) values (${withSubject}, 'T', 'A')`; await P.sendSubject(withSubject, 1);
-  const unfinished = (await raw`insert into candidates (token, name, branch, status, current_screen) values (${crypto.randomBytes(8).toString('hex')}, 'Pas finie', 'A', 'en_cours', 'p1') returning id`)[0].id;
+  const unfinished = (await raw`insert into candidates (name, branch, status, current_screen) values ('Pas finie', 'A', 'en_cours', 'p1') returning id`)[0].id;
   const submittedByStatus = await candidate('C'); await raw`update candidates set status = 'candidature_soumise' where id = ${submittedByStatus}`;
   const declined = await candidate('A'); await raw`update candidates set status = 'non_retenue' where id = ${declined}`;
   const reopened = await candidate('C'); await raw`update candidates set status = 'candidature_soumise', reopened_at = now() at time zone 'utc' where id = ${reopened}`;
@@ -630,55 +630,29 @@ test('the list shows where the exchanges stand for each candidate, as her fiche 
   }
 });
 
-test('resume code: sent with the links, opens her unfinished journey once; wrong tries count, five void it; it expires', { skip }, async () => {
-  const access = await import('../../src/lib/access.ts');
-  const rc = await import('../../src/lib/resume-code.ts');
-  const sent = [];
-  access.setAccessSender(async (to, entries, loc, code) => { sent.push({ to, code, first: entries[0].url }); });
-  const box = `rc${crypto.randomBytes(3).toString('hex')}`;
-  const [done, open] = [crypto.randomBytes(8).toString('hex'), crypto.randomBytes(8).toString('hex')];
-  await raw`insert into candidates (token, name, email, locale, completed_at) values (${done}, 'Fini', ${box + '@gmail.com'}, 'en', now() at time zone 'utc')`;
-  await raw`insert into candidates (token, name, email, locale) values (${open}, 'En cours', ${box.slice(0, 2) + '.' + box.slice(2) + '@gmail.com'}, 'en')`; // same mailbox (Gmail ignores dots)
-  await access.requestAccess(`${box}@gmail.com`, '198.51.100.20');
-  assert.equal(sent.length, 1);
-  assert.match(sent[0].code, /^\d{6}$/);
-  assert.ok(sent[0].first.endsWith(open), `the unfinished journey comes first (the code opens it): ${sent[0].first} vs ${open}`);
-  const code = sent[0].code;
-  const wrong = code === '000000' ? '111111' : '000000';
-  assert.deepEqual(await rc.verifyCode(`${box}@gmail.com`, wrong, '198.51.100.21'), { wrong: true });
-  assert.deepEqual(await rc.verifyCode(`${box}@gmail.com`, code.slice(0, 3) + ' ' + code.slice(3), '198.51.100.21'), { token: open, completed: false }, 'spaces are ignored');
-  assert.deepEqual(await rc.verifyCode(`${box}@gmail.com`, code, '198.51.100.21'), { wrong: true }, 'a code works once');
-  // five wrong tries void the live code
-  const id = (await raw`select id from candidates where token = ${open}`)[0].id;
-  const fresh = await rc.issueCode(id);
-  const bad = fresh === '000000' ? '111111' : '000000';
-  for (let k = 0; k < 5; k++) await rc.verifyCode(`${box}@gmail.com`, bad, '198.51.100.22');
-  assert.deepEqual(await rc.verifyCode(`${box}@gmail.com`, fresh, '198.51.100.22'), { wrong: true }, 'void after five wrong tries');
-  const late = await rc.issueCode(id);
-  await raw`update resume_codes set expires_at = (now() at time zone 'utc') - interval '1 minute' where candidate_id = ${id} and used_at is null`;
-  assert.deepEqual(await rc.verifyCode(`${box}@gmail.com`, late, '198.51.100.23'), { wrong: true }, 'expired');
-  assert.deepEqual(await rc.verifyCode('nobody@example.org', '123456', '198.51.100.23'), { wrong: true });
-});
-
-test('the first screen does not start a second journey for an address that has one; another is allowed once all are finished', { skip }, async () => {
+test('the first screen starts nothing without a code; an address that has a journey gets the same answer and no second one', { skip }, async () => {
   const access = await import('../../src/lib/access.ts');
   const diag = await import('../../src/lib/diagnostic.ts');
   const sent = [];
-  access.setAccessSender(async (to, entries, loc, code) => { sent.push(code); });
+  access.setAccessSender(async (to, loc, code) => { sent.push(code); });
   const box = `dup${crypto.randomBytes(3).toString('hex')}`;
   await raw`insert into devfest_events (city, name, event_date) values ('douala', 'Douala', to_char(current_date + 60, 'YYYY-MM-DD')) on conflict (city) do update set event_date = excluded.event_date`; // an event the form still offers, whatever the day the tests run
   const profile = { P1: 'Awa Test', P2: 'douala', P3: '+237 612 345 678', P4: `${box}@example.org`, P6: 'étudiante', P7: '1-3' };
-  const first = await diag.submitScreen(null, 'profile', profile, 'fr', '198.51.100.30');
-  assert.equal(first.ok, true, JSON.stringify(first));
-  const again = await diag.submitScreen(null, 'profile', { ...profile, P4: `${box.toUpperCase()}@example.org` }, 'fr', '198.51.100.31');
-  assert.deepEqual(again, { ok: false, errors: {}, fatal: 'resume_needed', canStartNew: false });
-  assert.equal(sent.length, 1, 'she receives her code and links');
-  assert.equal((await diag.submitScreen(null, 'profile', profile, 'fr', '198.51.100.31', true)).fatal, 'resume_needed', 'no second journey while one is unfinished');
-  await raw`update candidates set completed_at = now() at time zone 'utc' where token = ${first.token}`;
-  assert.equal((await diag.submitScreen(null, 'profile', profile, 'fr', '198.51.100.32')).canStartNew, true);
-  const other = await diag.submitScreen(null, 'profile', profile, 'fr', '198.51.100.32', true);
+  const count = async () => (await raw`select count(*)::int as n from candidates where lower(email) = ${box + '@example.org'}`)[0].n;
+  const first = await diag.submitScreen(undefined, 'profile', profile, 'fr', '198.51.100.30');
+  assert.deepEqual(first, { ok: false, errors: {}, fatal: 'code_needed' });
+  assert.equal(await count(), 0, 'nothing exists before the code');
+  assert.equal((await diag.completeProfileWithCode(profile.P4, sent.at(-1), '198.51.100.30', false)).ok, true);
+  const again = await diag.submitScreen(undefined, 'profile', { ...profile, P4: `${box.toUpperCase()}@example.org` }, 'fr', '198.51.100.31');
+  assert.deepEqual(again, first, 'the same answer for a known address');
+  assert.equal((await diag.completeProfileWithCode(profile.P4, sent.at(-1), '198.51.100.31', true)).ok, true, 'her unfinished dossier is opened, whatever she asks');
+  assert.equal(await count(), 1, 'no second journey while one is unfinished');
+  await raw`update candidates set completed_at = now() at time zone 'utc' where lower(email) = ${box + '@example.org'}`;
+  assert.deepEqual(await diag.submitScreen(undefined, 'profile', profile, 'fr', '198.51.100.32'), first);
+  assert.deepEqual(await diag.completeProfileWithCode(profile.P4, sent.at(-1), '198.51.100.32', false), { choose: true });
+  const other = await diag.completeProfileWithCode(profile.P4, sent.at(-1), '198.51.100.32', true);
   assert.equal(other.ok, true, 'another event, once all hers are finished, when she asks');
-  assert.equal((await raw`select count(*)::int as n from candidates where lower(email) = ${box + '@example.org'}`)[0].n, 2);
+  assert.equal(await count(), 2);
 });
 
 test('her choice carries what she imagines: required (one way to approach it), kept, shown to the coach by email', { skip }, async () => {

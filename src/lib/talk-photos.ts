@@ -94,7 +94,7 @@ export async function publicPhoto(photoId: number): Promise<TalkPhoto | null> {
   )) ?? null;
 }
 
-/** What the photo route may serve: a public photo to anyone; to a signed-in coach, any stage photo (she checks them before publishing). */
+/** What the photo route may serve: a public photo to anyone; to a signed-in coach, any stage photo (the coach checks them before publishing). */
 export async function viewablePhoto(photoId: number, coach: boolean): Promise<{ photo: TalkPhoto; isPublic: boolean } | null> {
   const pub = await publicPhoto(photoId);
   if (pub) return { photo: pub, isPublic: true };

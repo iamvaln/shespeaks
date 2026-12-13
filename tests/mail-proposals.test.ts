@@ -1,11 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { candidateCoachMessage, coachCandidateMessage, candidateAccessLinks, candidateChoiceSent, candidateClosingReminder, candidateExchangeReminder, candidateSubmitReminder, candidatePhotoRequested, candidateProposalReminder, candidateReadyToSubmit, candidateSubjectSent, coachCandidateAnswered } from '../src/lib/mail.ts';
+import { candidateCoachMessage, coachCandidateMessage, candidateChoiceSent, candidateClosingReminder, candidateExchangeReminder, candidateSubmitReminder, candidatePhotoRequested, candidateProposalReminder, candidateReadyToSubmit, candidateSubjectSent, coachCandidateAnswered } from '../src/lib/mail.ts';
 
-const url = 'https://shespeaks.test/reprendre/tok';
+const url = 'https://shespeaks.test/acces';
 const ai = /\bIA\b|\bAI\b|intelligence artificielle|artificial intelligence|Claude|OpenAI|GPT/i;
 
-test('candidate emails exist in French and English, carry her link, never mention AI', () => {
+test('candidate emails exist in French and English, point to her sign-in page, never mention AI', () => {
   for (const loc of ['fr', 'en'] as const) {
     const all = [
       candidateChoiceSent('Aïcha Mbarga', url, loc), candidateSubjectSent('Aïcha', url, loc), candidatePhotoRequested('Aïcha', url, loc, 'Plus lumineuse'),
@@ -14,7 +14,6 @@ test('candidate emails exist in French and English, carry her link, never mentio
       ...[3, 1, 0].map((daysLeft) => candidateClosingReminder({ name: 'Aïcha' }, url, loc, { daysLeft, deadline: '26 octobre 2026', step: { done: 3, total: 6 } })),
       ...(['choix', 'sujet', 'photo'] as const).flatMap((what) => [7, 1, 0].map((daysLeft) => candidateExchangeReminder('Aïcha', url, loc, { what, daysLeft, deadline: '26 octobre 2026' }))),
       ...[7, 0].flatMap((daysLeft) => [candidateSubmitReminder('Aïcha', url, loc, { daysLeft, date: '26 octobre 2026', kind: 'internal', callCloses: '31 octobre 2026', where: 'Sessionize' }), candidateSubmitReminder('Aïcha', url, loc, { daysLeft, date: '31 octobre 2026', kind: 'cfp', callCloses: null, where: null })]),
-      candidateAccessLinks([{ event: 'DevFest Douala 2026', date: '9 octobre 2026', url }], loc),
     ];
     for (const m of all) {
       assert.ok(m.html.includes(url) && m.text.includes(url), m.subject);
@@ -58,11 +57,11 @@ test('the calendar reminders say how many days are left, in both languages', () 
   assert.ok(!candidateSubmitReminder('Aïcha', url, 'fr', { daysLeft: 3, date: '31 octobre 2026', kind: 'cfp', callCloses: null, where: null }).text.includes('Où soumettre'));
 });
 
-test('message emails: hers to the coaches, the coach\'s to her (FR/EN, her link, no AI wording), the text escaped', () => {
+test('message emails: hers to the coaches, the coach\'s to her (FR/EN, pointing to her sign-in page, no AI wording), the text escaped', () => {
   const ai = /\bIA\b|\bAI\b|intelligence artificielle|artificial intelligence|Claude|OpenAI|GPT/i;
   for (const loc of ['fr', 'en'] as const) {
-    const m = candidateCoachMessage('Awa Test', 'https://x.test/reprendre/tok', loc, 'Bonne question <b>!</b>');
-    assert.ok(m.text.includes('https://x.test/reprendre/tok'));
+    const m = candidateCoachMessage('Awa Test', 'https://x.test/acces', loc, 'Bonne question <b>!</b>');
+    assert.ok(m.text.includes('https://x.test/acces'));
     assert.ok(!ai.test(m.subject + m.text), loc);
     assert.ok(m.html.includes('&lt;b&gt;!&lt;/b&gt;') && !m.html.includes('<b>!</b>'));
   }

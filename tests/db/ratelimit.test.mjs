@@ -91,24 +91,17 @@ test('coach login: 5 requests per email whether or not it is a coach, 10 per IP 
   assert.equal((await rl.checkLoginRate('203.0.113.9', 'nobody@example.com')).ok, false, 'the email limit follows the address across IPs');
 });
 
-test('login link verification: 20 attempts per IP', { skip }, async () => {
-  for (let i = 0; i < 20; i++) assert.equal((await rl.checkVerifyRate('198.51.100.1')).ok, true);
-  assert.equal((await rl.checkVerifyRate('198.51.100.1')).ok, false);
-  assert.equal((await rl.checkVerifyRate('198.51.100.2')).ok, true);
-});
-
 test('keys are opaque and the client IP comes from the platform headers', { skip }, async () => {
   const k = rl.rateKey('203.0.113.7');
   assert.match(k, /^[0-9a-f]{32}$/);
   assert.equal(k, rl.rateKey('203.0.113.7'));
   assert.notEqual(k, rl.rateKey('203.0.113.8'));
   await rl.checkLoginRate('203.0.113.99', 'someone@example.com'); // own rows: this test must also pass when run alone
-  await rl.checkVerifyRate('198.51.100.99');
-  const stored = await raw`select key from rate_limit_hits where bucket in ('login:ip','login:email','verify:ip')`;
-  assert.ok(stored.length >= 3);
+  const stored = await raw`select key from rate_limit_hits where bucket in ('login:ip','login:email')`;
+  assert.ok(stored.length >= 2);
   for (const r of stored) assert.ok(!/203\.0\.113|example\.com/.test(r.key), 'no raw IP or email stored');
-  assert.equal(rl.requestIp(new Headers({ 'x-real-ip': '1.1.1.1', 'x-forwarded-for': '9.9.9.9, 2.2.2.2' })), '1.1.1.1');
-  assert.equal(rl.requestIp(new Headers({ 'x-forwarded-for': '9.9.9.9, 2.2.2.2' })), '9.9.9.9');
+  assert.equal(rl.requestIp(new Headers({ 'x-real-ip': '1.1.1.1', 'x-forwarded-for': '9.9.9.9, 2.2.2.2' })), '2.2.2.2');
+  assert.equal(rl.requestIp(new Headers({ 'x-forwarded-for': '9.9.9.9, 2.2.2.2' })), '2.2.2.2');
   assert.equal(rl.requestIp(new Headers()), 'unknown');
 });
 
@@ -132,6 +125,8 @@ test('the policies are the ones documented', { skip }, () => {
   assert.equal(rl.CREATE_WINDOW_SEC, 3600);
   assert.equal(rl.CREATE_MAX_PER_IP, 30);
   assert.equal(rl.CREATE_MAX_PER_EMAIL, 3);
+  assert.equal(rl.CODE_FAIL_MAX_PER_HOUR, 10);
+  assert.equal(rl.CODE_FAIL_MAX_PER_DAY, 30);
 });
 
 test('candidate creation: hits age out of the one-hour window, and the delay follows the oldest hit', { skip }, async () => {
@@ -198,4 +193,24 @@ test('article translations: twenty a day per coach, an outage gives the press ba
   assert.equal((await rl.checkTranslateRate(92)).ok, true, 'another coach');
   await rl.refundTranslateRate(91);
   assert.equal((await rl.checkTranslateRate(91)).ok, true, 'given back once');
+});
+
+test('a right code gives back exactly its own claim on the mailbox ceiling, never a concurrent wrong try', { skip }, async () => {
+  const key = rl.rateKey('race@example.org');
+  const ids = async () => (await raw`select id::text as id from rate_limit_hits where bucket like 'code-fail:coach:%' and key=${key} order by id`).map((r) => r.id);
+  const mine = await rl.claimCodeFailure('coach', 'race@example.org'); // the try that will turn out right
+  const afterMine = await ids();
+  assert.equal(afterMine.length, 2, 'one hit in the hour counter, one in the day counter');
+  await rl.claimCodeFailure('coach', 'race@example.org'); // a concurrent wrong try, recorded after it (its rows are the newest)
+  const theirs = (await ids()).filter((id) => !afterMine.includes(id));
+  await rl.refundCodeFailure(mine);
+  assert.deepEqual(await ids(), theirs, 'the wrong try still counts; only the right one was given back');
+});
+
+test('a refusal for the day gives back the hour hit it just recorded, and only that one', { skip }, async () => {
+  const key = rl.rateKey('day@example.org');
+  for (let i = 0; i < rl.CODE_FAIL_MAX_PER_DAY; i++) await raw`insert into rate_limit_hits (bucket, key, at) values ('code-fail:candidate:24h', ${key}, (now() at time zone 'utc') - interval '2 hours')`;
+  const r = await rl.claimCodeFailure('candidate', 'day@example.org');
+  assert.equal(r.ok, false); assert.ok(r.retryAfterSec > 3600);
+  assert.equal(await rows('code-fail:candidate:1h', key), 0, 'the refused try is not counted in the hour');
 });

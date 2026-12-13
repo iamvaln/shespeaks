@@ -8,17 +8,19 @@ import { secret } from './secret.ts';
 import { mailboxKey } from './contact.ts';
 
 export interface RateLimit { bucket: string; key: string; max: number; windowSec: number }
-export interface RateResult { ok: boolean; retryAfterSec: number }
+export interface RateResult { ok: boolean; retryAfterSec: number; /** the row this hit recorded (when ok), so it can be given back exactly */ hitId?: string }
 
 /** Opaque, non-reversible key: neither IP addresses nor email addresses are stored in clear. */
 export const rateKey = (value: string): string => crypto.createHmac('sha256', secret()).update(`rate:${value}`).digest('hex').slice(0, 32);
 
 /**
- * Client IP as set by the platform. Vercel sets x-real-ip (and overwrites x-forwarded-for) so a visitor cannot choose it;
- * on a host that does not set x-real-ip we fall back to the first x-forwarded-for hop.
+ * Client IP as the proxy saw it. Traefik (production) appends the address that connected to it as the LAST x-forwarded-for
+ * entry; anything before that entry was sent by the client, so only the last one is trusted. Without x-forwarded-for we
+ * fall back to x-real-ip, then to 'unknown'.
  */
 export function requestIp(h: Headers): string {
-  return h.get('x-real-ip')?.trim() || h.get('x-forwarded-for')?.split(',')[0]?.trim() || 'unknown';
+  const last = h.get('x-forwarded-for')?.split(',').pop()?.trim();
+  return last || h.get('x-real-ip')?.trim() || 'unknown';
 }
 
 /**
@@ -52,19 +54,28 @@ export async function hit({ bucket, key, max, windowSec }: RateLimit): Promise<R
       bucket, key,
     );
     if ((r?.c ?? 0) >= max) return { ok: false, retryAfterSec: Math.max(1, windowSec - (r?.age ?? 0)) };
-    await run('INSERT INTO rate_limit_hits (bucket,key) VALUES (?,?)', bucket, key);
-    return { ok: true, retryAfterSec: 0 };
+    const row = await get<{ id: string }>('INSERT INTO rate_limit_hits (bucket,key) VALUES (?,?) RETURNING id::text AS id', bucket, key);
+    return { ok: true, retryAfterSec: 0, hitId: row?.id };
   });
   // housekeeping for keys that never come back (a visitor who tried once and left)
   if (Math.random() < 0.02) await run(`DELETE FROM rate_limit_hits WHERE at < (now() at time zone 'utc') - interval '1 day'`).catch(() => {});
   return res;
 }
 
+/** Gives back exactly the hits recorded by one request (never a concurrent request's row, which « the newest » could be). */
+const refundHits = async (ids: (string | undefined)[]): Promise<void> => {
+  for (const id of ids) if (id) await run('DELETE FROM rate_limit_hits WHERE id = ?::bigint', id);
+};
+
+/** Takes back the newest hit of a counter (the last press of an outage, when the request that made it is long gone). */
+const refundOne = (l: { bucket: string; key: string }) =>
+  run(`DELETE FROM rate_limit_hits WHERE id = (SELECT id FROM rate_limit_hits WHERE bucket=? AND key=? ORDER BY at DESC, id DESC LIMIT 1)`, l.bucket, l.key);
+
 // ---- policies ---------------------------------------------------------------------------------------------------
 export const LOGIN_WINDOW_SEC = 600;
-export const LOGIN_MAX_PER_IP = 10; // link requests from one address, whatever the email typed
-export const LOGIN_MAX_PER_EMAIL = 5; // link requests for one email, whether or not it belongs to a coach
-export const VERIFY_MAX_PER_IP = 20; // attempts to use a login link from one address
+export const LOGIN_MAX_PER_IP = 10; // code requests from one address, whatever the email typed
+export const LOGIN_MAX_PER_EMAIL = 5; // code requests for one email, whether or not it belongs to a coach
+export const VERIFY_MAX_PER_IP = 20; // attempts to type a login code from one address
 
 /** Applies to every request of the coach login form, existing coach or not, so the answer never reveals who is a coach. */
 export async function checkLoginRate(ip: string, email: string): Promise<RateResult> {
@@ -73,17 +84,48 @@ export async function checkLoginRate(ip: string, email: string): Promise<RateRes
   return hit({ bucket: 'login:email', key: rateKey(email), max: LOGIN_MAX_PER_EMAIL, windowSec: LOGIN_WINDOW_SEC });
 }
 
+// ---- wrong login codes, per mailbox ---------------------------------------------------------------------------------
+// Six digits: the five tries per code and the per-IP limits alone still let a few addresses guess one mailbox's codes for weeks
+// (a new code every few minutes). This ceiling counts the WRONG tries typed for one mailbox, from any address, whether or not it has
+// a dossier or a coach account (so it tells nothing), and once reached even the right code waits.
+export const CODE_FAIL_MAX_PER_HOUR = 10;
+export const CODE_FAIL_MAX_PER_DAY = 30;
+const codeFailLimits = (purpose: string, mailbox: string): RateLimit[] => [
+  { bucket: `code-fail:${purpose}:1h`, key: rateKey(mailbox), max: CODE_FAIL_MAX_PER_HOUR, windowSec: 3600 },
+  { bucket: `code-fail:${purpose}:24h`, key: rateKey(mailbox), max: CODE_FAIL_MAX_PER_DAY, windowSec: 86400 },
+];
+
+export type CodeFailureClaim = { ok: true; hitIds: string[] } | { ok: false; retryAfterSec: number };
+
+/**
+ * Claims one wrong try for this mailbox BEFORE the code is compared (so parallel guesses cannot all slip under the ceiling), or
+ * refuses when the ceiling is reached. A try that turns out right gives its claim back with `refundCodeFailure(claim)`: the very rows
+ * this claim recorded, by id, so a concurrent wrong try is never the one given back.
+ */
+export async function claimCodeFailure(purpose: string, mailbox: string): Promise<CodeFailureClaim> {
+  const [hour, day] = codeFailLimits(purpose, mailbox);
+  const h = await hit(hour);
+  if (!h.ok) return { ok: false, retryAfterSec: h.retryAfterSec };
+  const d = await hit(day);
+  if (!d.ok) { // refused for the day: this try did not happen, the hour must not count it
+    await refundHits([h.hitId]);
+    return { ok: false, retryAfterSec: d.retryAfterSec };
+  }
+  return { ok: true, hitIds: [h.hitId, d.hitId].filter((x): x is string => !!x) };
+}
+/** The try was right: it was never a wrong one. */
+export async function refundCodeFailure(claim: CodeFailureClaim): Promise<void> {
+  if (claim.ok) await refundHits(claim.hitIds);
+}
+
 export const ACCESS_MAX_PER_IP = 10;
 export const ACCESS_MAX_PER_EMAIL = 3;
-/** « Retrouver mon espace »: it emails a link, so the address limit protects the inbox and the IP limit stops automation. */
+/** « Retrouver mon espace »: it emails a code, so the address limit protects the inbox and the IP limit stops automation. */
 export async function checkAccessRate(ip: string, email: string): Promise<RateResult> {
   const byIp = await hit({ bucket: 'access:ip', key: rateKey(ipBucket(ip)), max: ACCESS_MAX_PER_IP, windowSec: LOGIN_WINDOW_SEC });
   if (!byIp.ok || !email) return byIp;
   return hit({ bucket: 'access:email', key: rateKey(email), max: ACCESS_MAX_PER_EMAIL, windowSec: LOGIN_WINDOW_SEC });
 }
-
-export const checkVerifyRate = (ip: string): Promise<RateResult> =>
-  hit({ bucket: 'verify:ip', key: rateKey(ipBucket(ip)), max: VERIFY_MAX_PER_IP, windowSec: LOGIN_WINDOW_SEC });
 
 // ---- candidate creation (public interest form) --------------------------------------------------------------------
 // Creating a candidate emails the address typed in the form, so it is an unauthenticated way to make the platform write to
@@ -122,16 +164,12 @@ const aiLimits = (coachId: number, candidateId: number) => [
   { bucket: 'ai:candidate', key: rateKey(`candidate:${candidateId}`), max: AI_MAX_PER_CANDIDATE, windowSec: AI_WINDOW_SEC },
 ];
 
-/** Takes back the newest hit of a counter (the one just recorded, or the last press of an outage). */
-const refundOne = (l: { bucket: string; key: string }) =>
-  run(`DELETE FROM rate_limit_hits WHERE id = (SELECT id FROM rate_limit_hits WHERE bucket=? AND key=? ORDER BY at DESC, id DESC LIMIT 1)`, l.bucket, l.key);
-
 export async function checkAiRate(coachId: number, candidateId: number): Promise<RateResult> {
   const [byCoach, byCandidate] = aiLimits(coachId, candidateId);
   const c = await hit(byCoach);
   if (!c.ok) return c;
   const k = await hit(byCandidate);
-  if (!k.ok) await refundOne(byCoach).catch(() => {}); // a press refused for this candidate must not use up the coach's forty
+  if (!k.ok) await refundHits([c.hitId]).catch(() => {}); // a press refused for this candidate must not use up the coach's forty
   return k;
 }
 

@@ -1,5 +1,5 @@
 // Email sending via Resend (https://resend.com), or logged-only when RESEND_API_KEY is not set, + bilingual templates.
-import { logText } from './maillog.ts';
+import { logText, logSubject } from './maillog.ts';
 import crypto from 'node:crypto';
 import { after } from 'next/server.js';
 import { get, run } from './db.ts';
@@ -8,6 +8,8 @@ import { typoFr } from './text.ts';
 import type { Locale } from './questions.ts';
 
 export const appUrl = () => resolveAppUrl(process.env).url;
+/** The only link to her space: the sign-in page. No token, no email in it. */
+export const accessUrl = () => `${appUrl()}/acces`;
 const API = () => (process.env.RESEND_API_URL || 'https://api.resend.com').replace(/\/$/, '');
 // MAIL_FROM must be an address on a domain verified in Resend (e.g. "SheSpeaks <no-reply@mail.yourdomain.com>").
 const FROM = () => process.env.MAIL_FROM || 'SheSpeaks <onboarding@resend.dev>';
@@ -82,10 +84,11 @@ export async function sendMail(m: Mail): Promise<'sent' | 'logged' | 'failed'> {
       console.error('[mail] failed', m.kind, m.to, error);
     }
   } else {
+    // Local development only (no mail provider): the raw message, code included, is how a developer reads the code. email_log below never has it.
     console.log(`[mail:logged] ${m.kind} → ${m.to}\n  ${m.subject}\n  ${logText(m).split('\n').join('\n  ')}`);
   }
   try {
-    await run('INSERT INTO email_log (kind,to_addr,subject,body_text,status,error,candidate_id,provider_id) VALUES (?,?,?,?,?,?,?,?)', m.kind, m.to, m.subject, logText(m), status, error, m.candidateId ?? null, providerId);
+    await run('INSERT INTO email_log (kind,to_addr,subject,body_text,status,error,candidate_id,provider_id) VALUES (?,?,?,?,?,?,?,?)', m.kind, m.to, logSubject(m), logText(m), status, error, m.candidateId ?? null, providerId);
   } catch (e) {
     console.error('[mail] could not write email_log', e);
   }
@@ -104,6 +107,9 @@ export async function forgetEmailsOf(candidateId: number): Promise<void> {
 }
 
 /** Run email work after the HTTP response has been sent (Vercel keeps the function alive via waitUntil). */
+/** Tests (no request scope) and `next dev` (which hands the code back) run a mail job inline; a real request answers first, then sends. */
+export const runNow = (): boolean => process.env.NODE_ENV === 'test' || process.env.NODE_ENV === 'development' || !!process.env.NODE_TEST_CONTEXT;
+
 export function deferMail(job: () => Promise<unknown>) {
   try {
     after(job);
@@ -161,17 +167,24 @@ ${l.cta ? `<p style="margin:22px 0 8px"><a href="${esc(l.cta.url)}" style="displ
 
 type Built = { subject: string; html: string; text: string };
 const build = (subject: string, l: Layout): Built => ({ subject, ...render(l) });
+
+/** The one sentence that says what the button to her space asks of her: it opens the sign-in page, not her space. */
+export const accessHint = (loc: Locale) => (loc === 'fr' ? 'Pour entrer, saisis ton email sur la page : on t’envoie un code.' : 'To get in, enter your email on the page: we’ll send you a code.');
+/** `build` for candidate emails: when the button points to her sign-in page, the sentence goes right before it. */
+const buildFor = (loc: Locale) => (subject: string, l: Layout): Built =>
+  build(subject, l.cta && l.cta.url.endsWith('/acces') ? { ...l, paragraphs: [...l.paragraphs, accessHint(loc)] } : l);
 const first = (name: string | null | undefined) => (name ?? '').trim().split(/\s+/)[0] || '';
 
 // ---------------------------------------------------------------------------
 // Candidate emails
 // ---------------------------------------------------------------------------
 export function candidateStarted(c: { name: string }, resumeUrl: string, loc: Locale): Built {
+  const build = buildFor(loc);
   return loc === 'fr'
     ? build('Ton formulaire SheSpeaks est commencé', {
         heading: `Bienvenue ${first(c.name)} !`,
         paragraphs: [
-          'Tes réponses sont enregistrées au fur et à mesure. Si tu t’interromps, tu pourras reprendre exactement là où tu t’es arrêtée, depuis n’importe quel appareil, avec ce lien personnel.',
+          'Tes réponses sont enregistrées au fur et à mesure. Si tu t’interromps, tu pourras reprendre exactement là où tu t’es arrêtée, depuis n’importe quel appareil.',
           'Le parcours prend 8 à 10 minutes.',
         ],
         cta: { label: 'Reprendre mon formulaire', url: resumeUrl },
@@ -179,7 +192,7 @@ export function candidateStarted(c: { name: string }, resumeUrl: string, loc: Lo
     : build('Your SheSpeaks interest form has started', {
         heading: `Welcome ${first(c.name)}!`,
         paragraphs: [
-          'Your answers are saved as you go. If you get interrupted, you can pick up exactly where you left off, from any device, using this personal link.',
+          'Your answers are saved as you go. If you get interrupted, you can pick up exactly where you left off, from any device.',
           'The journey takes 8 to 10 minutes.',
         ],
         cta: { label: 'Resume my form', url: resumeUrl },
@@ -187,12 +200,13 @@ export function candidateStarted(c: { name: string }, resumeUrl: string, loc: Lo
 }
 
 export function candidateConfirmation(c: { name: string }, planUrl: string, loc: Locale): Built {
+  const build = buildFor(loc);
   return loc === 'fr'
     ? build('L’équipe SheSpeaks a bien reçu ton formulaire d’intérêt', {
         heading: `C’est reçu, ${first(c.name)} !`,
         paragraphs: [
           'L’équipe SheSpeaks a bien reçu ton formulaire d’intérêt. On le relit et on revient vers toi sur WhatsApp ou par email pour la suite.',
-          'Ton plan de route personnalisé est prêt : retrouve-le quand tu veux avec le lien ci-dessous.',
+          'Ton plan de route personnalisé est prêt : retrouve-le quand tu veux avec le bouton ci-dessous.',
         ],
         cta: { label: 'Voir mon plan de route', url: planUrl },
       })
@@ -200,13 +214,14 @@ export function candidateConfirmation(c: { name: string }, planUrl: string, loc:
         heading: `Got it, ${first(c.name)}!`,
         paragraphs: [
           'The SheSpeaks team has received your interest form. We are reading it and will get back to you on WhatsApp or by email.',
-          'Your personalised roadmap is ready: come back to it anytime with the link below.',
+          'Your personalised roadmap is ready: come back to it anytime with the button below.',
         ],
         cta: { label: 'See my roadmap', url: planUrl },
       });
 }
 
 export function candidateReminder(c: { name: string }, resumeUrl: string, loc: Locale, step: { done: number; total: number }): Built {
+  const build = buildFor(loc);
   return loc === 'fr'
     ? build('Il te reste peu de chose pour finir ton formulaire', {
         heading: `${first(c.name)}, ta scène t’attend`,
@@ -227,21 +242,25 @@ export function candidateReminder(c: { name: string }, resumeUrl: string, loc: L
 }
 
 export function candidateChoiceSent(name: string, url: string, loc: Locale): Built {
+  const build = buildFor(loc);
   return loc === 'fr'
     ? build('Ta coach te propose des sujets', { heading: `${first(name)}, choisis ton sujet`, paragraphs: ['Ta coach SheSpeaks a préparé des sujets pour toi, avec pour chacun la raison pour laquelle il te correspond.', 'Choisis celui que tu préfères, ou dis-nous si aucun ne te convient : on t’en proposera d’autres.'], cta: { label: 'Voir les sujets', url } })
     : build('Your coach suggests topics for you', { heading: `${first(name)}, pick your topic`, paragraphs: ['Your SheSpeaks coach has prepared topics for you, each with why it suits you.', 'Pick your favourite, or tell us if none fits: we will suggest others.'], cta: { label: 'See the topics', url } });
 }
 export function candidateSubjectSent(name: string, url: string, loc: Locale): Built {
+  const build = buildFor(loc);
   return loc === 'fr'
     ? build('Ton sujet ajusté est prêt : dis-nous s’il te convient', { heading: `${first(name)}, ton sujet a été ajusté`, paragraphs: ['Ta coach a retravaillé ton sujet : titre, résumé, ce qui a changé et pourquoi, et des conseils pour l’aborder sur scène.', 'Approuve-le, ou demande des changements en expliquant ce que tu souhaites.'], cta: { label: 'Voir mon sujet', url } })
     : build('Your adjusted topic is ready: tell us if it works for you', { heading: `${first(name)}, your topic has been adjusted`, paragraphs: ['Your coach reworked your topic: title, abstract, what changed and why, and tips to approach it on stage.', 'Approve it, or ask for changes and explain what you would like.'], cta: { label: 'See my topic', url } });
 }
 export function candidatePhotoRequested(name: string, url: string, loc: Locale, comment: string): Built {
+  const build = buildFor(loc);
   return loc === 'fr'
     ? build('Une nouvelle photo, s’il te plaît', { heading: `${first(name)}, encore une photo`, paragraphs: ['Ta coach te demande une nouvelle photo de speaker :', comment], cta: { label: 'Ajouter une photo', url } })
     : build('A new photo, please', { heading: `${first(name)}, one more photo`, paragraphs: ['Your coach asks for a new speaker photo:', comment], cta: { label: 'Add a photo', url } });
 }
 export function candidateReadyToSubmit(name: string, url: string, loc: Locale, i: { title: string; abstract: string; cfpUrl: string | null; cfpLabel: string | null; deadline: string | null }): Built {
+  const build = buildFor(loc);
   const facts: [string, string][] = loc === 'fr'
     ? [['Titre', i.title], ['Résumé', i.abstract], ...(i.deadline ? [['Date limite', i.deadline]] as [string, string][] : []), ...(i.cfpUrl ? [['Où soumettre', i.cfpLabel || i.cfpUrl]] as [string, string][] : [])]
     : [['Title', i.title], ['Abstract', i.abstract], ...(i.deadline ? [['Deadline', i.deadline]] as [string, string][] : []), ...(i.cfpUrl ? [['Where to submit', i.cfpLabel || i.cfpUrl]] as [string, string][] : [])];
@@ -250,6 +269,7 @@ export function candidateReadyToSubmit(name: string, url: string, loc: Locale, i
     : build('All set: you can submit your application', { heading: `${first(name)}, over to you`, paragraphs: ['Your topic is approved and your photo validated. Submit your application to the call for speakers, then confirm it in your space.'], facts, cta: { label: 'Open my space', url } });
 }
 export function candidateProposalReminder(name: string, url: string, loc: Locale): Built {
+  const build = buildFor(loc);
   return loc === 'fr'
     ? build('Ta coach attend ta réponse', { heading: `${first(name)}, un petit rappel`, paragraphs: ['Ta coach t’a envoyé une proposition il y a deux jours. Réponds-lui depuis ton espace pour avancer vers ta candidature.'], cta: { label: 'Voir la proposition', url } })
     : build('Your coach is waiting for your answer', { heading: `${first(name)}, a quick reminder`, paragraphs: ['Your coach sent you a proposal two days ago. Answer from your space to move towards your application.'], cta: { label: 'See the proposal', url } });
@@ -260,6 +280,7 @@ const daysLeftFr = (n: number) => `${n} jour${n > 1 ? 's' : ''}`;
 
 /** `daysLeft`: whole days from today to the last day (0 = today). `deadline`: that day, written for her. */
 export function candidateClosingReminder(c: { name: string }, resumeUrl: string, loc: Locale, i: { daysLeft: number; deadline: string; step: { done: number; total: number } }): Built {
+  const build = buildFor(loc);
   const n = i.daysLeft;
   return loc === 'fr'
     ? build(n <= 0 ? 'Dernier jour pour envoyer ton intérêt SheSpeaks' : `Plus que ${daysLeftFr(n)} pour envoyer ton intérêt SheSpeaks`, {
@@ -288,6 +309,7 @@ export function candidateClosingReminder(c: { name: string }, resumeUrl: string,
 
 /** She has to answer her coach (choose a topic, approve a subject, add a photo) before the internal submission date. */
 export function candidateExchangeReminder(name: string, url: string, loc: Locale, i: { what: 'choix' | 'sujet' | 'photo'; daysLeft: number; deadline: string }): Built {
+  const build = buildFor(loc);
   const fr = { choix: ['Ta coach attend ton choix de sujet', 'Ta coach t’a proposé des sujets : choisis celui que tu préfères depuis ton espace.'], sujet: ['Ta coach attend ta réponse sur ton sujet', 'Ta coach t’a envoyé ton sujet ajusté : approuve-le, ou demande des changements, depuis ton espace.'], photo: ['Ta coach attend ta photo', 'Ta coach attend ta photo de speaker : ajoute-la depuis ton espace.'] }[i.what];
   const en = { choix: ['Your coach is waiting for your choice of topic', 'Your coach suggested topics: pick the one you prefer from your space.'], sujet: ['Your coach is waiting for your answer on your topic', 'Your coach sent you your adjusted topic: approve it, or ask for changes, from your space.'], photo: ['Your coach is waiting for your photo', 'Your coach is waiting for your speaker photo: add it from your space.'] }[i.what];
   return loc === 'fr'
@@ -300,6 +322,7 @@ export function candidateExchangeReminder(name: string, url: string, loc: Locale
  * own closing; `callCloses` is the call's closing when the date is the internal one.
  */
 export function candidateSubmitReminder(name: string, url: string, loc: Locale, i: { daysLeft: number; date: string; kind: 'internal' | 'cfp'; callCloses: string | null; where: string | null }): Built {
+  const build = buildFor(loc);
   const n = i.daysLeft;
   const facts = i.where ? ([[loc === 'fr' ? 'Où soumettre' : 'Where to submit', i.where]] as [string, string][]) : undefined;
   const when = inDays(n, loc);
@@ -329,20 +352,9 @@ export function candidateSubmitReminder(name: string, url: string, loc: Locale, 
         cta: { label: 'Open my space', url },
       });
 }
-/** `code`: the 6-digit code that opens her journey in the browser she is using (the links open it in the one they open in). */
-export function candidateAccessLinks(entries: { event: string; date: string; url: string }[], loc: Locale, code: string | null = null): Built {
-  const lines = entries.map((e) => (loc === 'fr' ? `${e.event} (commencé le ${e.date}) : ${e.url}` : `${e.event} (started on ${e.date}): ${e.url}`));
-  const codeLines = code
-    ? (loc === 'fr'
-      ? [`Ton code pour reprendre : ${code}`, 'Tape-le sur la page où tu l’as demandé (valable 15 minutes). Ou bien ouvre ton lien personnel ci-dessous.']
-      : [`Your code to pick up where you left off: ${code}`, 'Type it on the page where you asked for it (valid for 15 minutes). Or open your personal link below.'])
-    : [];
-  return loc === 'fr'
-    ? build(code ? `Ton code SheSpeaks : ${code}` : 'Ton lien pour retrouver ton espace', { heading: 'Retrouve ton espace SheSpeaks', paragraphs: [...codeLines, 'Voici ton lien personnel. Ne le partage pas : il ouvre ton espace sans mot de passe.', ...lines], cta: { label: 'Ouvrir mon espace', url: entries[0].url } })
-    : build(code ? `Your SheSpeaks code: ${code}` : 'Your link to get back to your space', { heading: 'Get back to your SheSpeaks space', paragraphs: [...codeLines, 'Here is your personal link. Don’t share it: it opens your space without a password.', ...lines], cta: { label: 'Open my space', url: entries[0].url } });
-}
 /** Her coach wrote to her (a reply under an exchange, or a message on its own): the text, and her space to answer. */
 export function candidateCoachMessage(name: string, url: string, loc: Locale, body: string): Built {
+  const build = buildFor(loc);
   return loc === 'fr'
     ? build('Ta coach t’a écrit', { heading: `Bonjour ${first(name)},`, paragraphs: ['Ta coach SheSpeaks t’a écrit :', body, 'Tu peux lui répondre depuis ton espace.'], cta: { label: 'Répondre dans mon espace', url } })
     : build('Your coach wrote to you', { heading: `Hello ${first(name)},`, paragraphs: ['Your SheSpeaks coach wrote to you:', body, 'You can answer her from your space.'], cta: { label: 'Answer in my space', url } });
@@ -425,20 +437,26 @@ export function coachStalledDigest(recipientName: string, items: StalledItem[], 
   });
 }
 
-export function coachLogin(name: string, url: string): Built {
-  return build('Ton lien de connexion SheSpeaks', {
-    heading: `Bonjour ${first(name)}`,
-    paragraphs: ['Voici ton lien de connexion à l’espace coach. Il est valable 15 minutes et ne fonctionne qu’une fois.', 'Si tu n’as pas demandé ce lien, tu peux ignorer cet email.'],
-    cta: { label: 'Me connecter', url },
-    footer: 'SheSpeaks · espace coach',
-  });
+/** The 6-digit code that opens a space (candidate) or the coach space: typed on the page where it was asked, never a link. */
+export function loginCodeEmail(code: string, loc: Locale, who: 'candidate' | 'coach'): Built {
+  const footer = who === 'coach' ? 'SheSpeaks · espace coach' : undefined;
+  return loc === 'fr'
+    ? build(who === 'coach' ? `Ton code de connexion SheSpeaks : ${code}` : `Ton code SheSpeaks : ${code}`, {
+      heading: code,
+      paragraphs: ['Tape ce code sur la page où tu l’as demandé. Il est valable 10 minutes et ne sert qu’une fois.', 'Si tu n’as rien demandé, ignore cet email.'],
+      footer,
+    })
+    : build(who === 'coach' ? `Your SheSpeaks login code: ${code}` : `Your SheSpeaks code: ${code}`, {
+      heading: code,
+      paragraphs: ['Type this code on the page where you asked for it. It is valid for 10 minutes and works only once.', 'If you didn’t ask for it, ignore this email.'],
+      footer: who === 'coach' ? 'SheSpeaks · coach space' : undefined,
+    });
 }
 
-export function coachInvite(name: string, invitedBy: string, url: string): Built {
-  return build('Tu es invitée à rejoindre SheSpeaks comme coach', {
+export function coachInvite(name: string, invitedBy: string, loginUrl: string): Built {
+  return build('Invitation à rejoindre SheSpeaks comme coach', {
     heading: `Bienvenue ${first(name)} !`,
-    paragraphs: [`${invitedBy} t’invite à rejoindre l’espace coach SheSpeaks pour accompagner des candidates jusqu’au jour J.`, 'Connecte-toi avec ton adresse email grâce au lien ci-dessous (valable 15 minutes). Pour les connexions suivantes, il suffira de saisir ton email sur la page de connexion.'],
-    cta: { label: 'Accéder à l’espace coach', url },
+    paragraphs: [`${invitedBy} t’invite à rejoindre l’espace coach SheSpeaks pour accompagner des candidates jusqu’au jour J.`, `Connecte-toi sur ${loginUrl} avec cette adresse email : tu recevras un code.`],
     footer: 'SheSpeaks · espace coach',
   });
 }

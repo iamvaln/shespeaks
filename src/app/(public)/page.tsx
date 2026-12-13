@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import type { Metadata } from 'next';
-import { getCandidateFromCookie, getLocale } from '@/lib/locale';
+import { getLocale } from '@/lib/locale';
+import { getCandidateFromSession } from '@/lib/session-cookies';
 import { t } from '@/lib/i18n';
 import { LANDING } from '@/content/landing';
 import './landing.css';
@@ -56,7 +57,7 @@ export default async function Home() {
   const locale = await getLocale();
   const d = t(locale).home;
   // the home page stays up when the database does not answer: the default button, no deadline, no figures nor testimonials
-  const c = await orFallback(() => getCandidateFromCookie(), undefined, 'home:candidate');
+  const c = await orFallback(() => getCandidateFromSession(), undefined, 'home:candidate');
   // who may still apply: before the last day to send an interest (or admitted late); the button says so once it is closed
   const gate = c?.completed_at ? ({ open: true } as const) : await orFallback(() => admission(c), { open: true } as const, 'home:admission');
   const interestDeadline = isoOrNull(await orFallback(() => getSetting('interest_deadline'), '', 'home:deadline'));

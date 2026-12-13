@@ -43,8 +43,8 @@ after(async () => {
 
 async function candidate({ branch = 'A', completed = true, domains = ['mobile'] } = {}) {
   const token = crypto.randomBytes(8).toString('hex');
-  const [{ id }] = await raw`insert into candidates (token, name, email, branch, status, current_screen, completed_at)
-    values (${token}, 'Test', ${token + '@example.org'}, ${branch}, 'diagnostic_recu', 'done', ${completed ? raw`now() at time zone 'utc'` : null}) returning id`;
+  const [{ id }] = await raw`insert into candidates (name, email, branch, status, current_screen, completed_at)
+    values ('Test', ${token + '@example.org'}, ${branch}, 'diagnostic_recu', 'done', ${completed ? raw`now() at time zone 'utc'` : null}) returning id`;
   await data.setAnswers(id, { P5: 'fr', A2: domains, A3: 'Flutter', A7: ['demo'], A4: 'Un bug tenace', B1: 'cyber', B4: ['retour'] });
   return id;
 }

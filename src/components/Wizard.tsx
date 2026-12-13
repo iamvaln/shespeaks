@@ -12,6 +12,11 @@ import { wordCount } from '@/lib/text';
 import { t } from '@/lib/i18n';
 import { ResumeCode } from './ResumeCode';
 
+// the answers of « Ton profil » wait here (this tab only) while the code is typed, so a refresh shows the code step again
+const PENDING_KEY = 'ss_pending_profile';
+const PENDING_MAX_MS = 15 * 60 * 1000;
+type Pending = { email: string; values: Answers; at: number };
+
 export interface WizardInit {
   candidate: { name: string; branch: Branch | null; current: string; completed: boolean; locale: Locale } | null;
   answers: Answers;
@@ -26,8 +31,12 @@ export function Wizard({ init, locale }: { init: WizardInit; locale: Locale }) {
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [banner, setBanner] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  // her address already has a journey: she resumes it with the code sent by email instead of starting a second one
-  const [resume, setResume] = useState<{ canStartNew: boolean } | null>(null);
+  // « Ton profil » is sent: the code sent to her address is typed before anything is saved (a dossier exists once it is)
+  const [awaitingCode, setAwaitingCode] = useState<Pending | null>(null);
+  // the code opened nothing yet: her address has only finished dossiers, she chooses (the same code serves either choice)
+  const [choice, setChoice] = useState<{ code: string } | null>(null);
+  const [choiceBusy, setChoiceBusy] = useState(false);
+  const [choiceMsg, setChoiceMsg] = useState<string | null>(null);
   const [checks, setChecks] = useState<Record<string, boolean>>(() => Object.fromEntries(SELF_CHECKS.map((s) => [s.code, init.answers[`chk_${s.code}`] === '1'])));
   const [abstractEdited, setAbstractEdited] = useState(() => {
     const stored = init.answers['C-abstract'];
@@ -45,6 +54,17 @@ export function Wizard({ init, locale }: { init: WizardInit; locale: Locale }) {
   const idx = Math.max(0, flow.indexOf(screenId));
   const total = totalSteps(branch, transmission);
   const questions = useMemo(() => visibleQuestions(screen, answers), [screen, answers]);
+
+  // a refresh on the code step shows it again
+  useEffect(() => {
+    try {
+      const p = JSON.parse(sessionStorage.getItem(PENDING_KEY) ?? 'null') as Pending | null;
+      if (p && typeof p.email === 'string' && typeof p.at === 'number' && Date.now() - p.at < PENDING_MAX_MS) {
+        setAnswers((a) => ({ ...a, ...p.values }));
+        setAwaitingCode(p);
+      } else sessionStorage.removeItem(PENDING_KEY);
+    } catch { /* storage unavailable: she types the profile again */ }
+  }, []);
 
   // after React has committed the banner (a timer can run before it exists): scroll to it and give it focus
   useEffect(() => { if (bannerFocus) bannerBox.current?.focus(); }, [bannerFocus]);
@@ -78,7 +98,14 @@ export function Wizard({ init, locale }: { init: WizardInit; locale: Locale }) {
       if (!r.ok || !j.ok) {
         if (j.fatal === 'already_completed') { router.replace('/plan'); return; }
         if (j.fatal === 'closed') { router.refresh(); return; } // the page now shows that applications are closed
-        if (j.fatal === 'resume_needed') { setResume({ canStartNew: !!j.canStartNew }); setBusy(false); window.scrollTo({ top: 0 }); return; }
+        if (j.fatal === 'code_needed') {
+          const p: Pending = { email: String(values['P4'] ?? ''), values, at: Date.now() };
+          try { sessionStorage.setItem(PENDING_KEY, JSON.stringify(p)); } catch { /* no storage: the code step still works until a refresh */ }
+          setAwaitingCode(p);
+          setBusy(false);
+          window.scrollTo({ top: 0 });
+          return;
+        }
         setErrors(j.errors ?? {});
         const fieldErrors = j.errors && Object.keys(j.errors).length > 0;
         // A failed save is not always the candidate's fault: say what really happened.
@@ -102,6 +129,37 @@ export function Wizard({ init, locale }: { init: WizardInit; locale: Locale }) {
     setBusy(false);
   }
 
+  function forgetPending() {
+    try { sessionStorage.removeItem(PENDING_KEY); } catch { /* nothing to clear */ }
+  }
+  // the code is right: her dossier exists (or was opened, or her email changed) and this browser has its session; the page loads it
+  function codeDone() {
+    forgetPending();
+    window.location.assign('/interet');
+  }
+  async function resendCode(): Promise<'ok' | 'limited' | 'error'> {
+    if (!awaitingCode) return 'error';
+    const r = await fetch('/api/diag/save', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ screen: 'profile', values: awaitingCode.values }) }).catch(() => null);
+    const j = await r?.json().catch(() => null);
+    return j?.fatal === 'code_needed' ? 'ok' : r?.status === 429 ? 'limited' : 'error';
+  }
+  async function chooseOpen() {
+    if (!choice || !awaitingCode) return;
+    setChoiceBusy(true); setChoiceMsg(null);
+    const r = await fetch('/api/acces/code', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email: awaitingCode.email, code: choice.code }) }).catch(() => null);
+    const j = (await r?.json().catch(() => null)) as { ok?: boolean; next?: string; others?: number } | null;
+    if (r?.ok && j?.ok && j.next) { forgetPending(); window.location.assign(j.others ? '/acces/dossier' : j.next); return; }
+    setChoiceBusy(false); setChoiceMsg(t(locale).access.chooseFailed);
+  }
+  async function chooseNew() {
+    if (!choice || !awaitingCode) return;
+    setChoiceBusy(true); setChoiceMsg(null);
+    const r = await fetch('/api/diag/verify', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email: awaitingCode.email, code: choice.code, startNew: true }) }).catch(() => null);
+    const j = await r?.json().catch(() => null);
+    if (r?.ok && j?.ok) { codeDone(); return; }
+    setChoiceBusy(false); setChoiceMsg(t(locale).access.chooseFailed);
+  }
+
   function back() {
     if (idx > 0) { setErrors({}); setBanner(null); setScreenId(flow[idx - 1]); }
   }
@@ -113,20 +171,29 @@ export function Wizard({ init, locale }: { init: WizardInit; locale: Locale }) {
   return (
     <div className="form-shell">
       <div className="container form-container">
-        {idx === 0 && <p className="label-s"><Link href="/acces">{t(locale).access.link}</Link></p>}
+        {idx === 0 && !awaitingCode && <p className="label-s"><Link href="/acces">{t(locale).access.link}</Link></p>}
         <div className="progress" role="group" aria-label={d.screenOf(idx + 1, total)}>
           <p className="label-s muted">{d.screenOf(idx + 1, total)}</p>
           <div className="progress-bar" role="progressbar" aria-label={d.screenOf(idx + 1, total)} aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct} aria-valuetext={d.screenOf(idx + 1, total)}><div style={{ width: `${pct}%` }} /></div>
         </div>
 
-        {resume ? (
-          <section className="form-card stack" aria-labelledby="resume-title">
-            <h1 id="resume-title" className="form-title">{t(locale).access.resumeTitle}</h1>
-            <p>{t(locale).access.resumeIntro}</p>
-            <ResumeCode email={String(answers['P4'] ?? '')} d={t(locale).access} />
+        {awaitingCode && choice ? (
+          <section className="form-card stack" aria-labelledby="choice-title">
+            <h1 id="choice-title" className="form-title">{d.code.chooseTitle}</h1>
+            <p>{d.code.chooseIntro}</p>
             <div className="row" style={{ gap: 12, flexWrap: 'wrap' }}>
-              <button type="button" className="btn btn-ghost" onClick={() => setResume(null)}>{d.back}</button>
-              {resume.canStartNew && <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => { setResume(null); submit(true); }}>{t(locale).access.startNew}</button>}
+              <button type="button" className="btn" aria-disabled={choiceBusy || undefined} onClick={() => { if (!choiceBusy) chooseOpen(); }}>{d.code.openSpace}</button>
+              <button type="button" className="btn btn-ghost" aria-disabled={choiceBusy || undefined} onClick={() => { if (!choiceBusy) chooseNew(); }}>{t(locale).access.startNew}</button>
+            </div>
+            {choiceMsg && <p role="alert">{choiceMsg}</p>}
+          </section>
+        ) : awaitingCode ? (
+          <section className="form-card stack" aria-labelledby="code-title">
+            <h1 id="code-title" className="form-title" ref={head} tabIndex={-1}>{d.code.title}</h1>
+            <p>{(init.candidate ? d.code.introChange : d.code.intro)(awaitingCode.email)}</p>
+            <ResumeCode email={awaitingCode.email} d={{ ...t(locale).access, codeSubmit: d.code.confirm, codeFatal: d.fatal.other, codeClosed: t(locale).closed.title }} form={{ resend: resendCode, onDone: codeDone, onChoose: (code) => setChoice({ code }) }} />
+            <div className="row" style={{ gap: 12, flexWrap: 'wrap' }}>
+              <button type="button" className="btn btn-ghost" onClick={() => { forgetPending(); setAwaitingCode(null); }}>{d.code.wrongAddress}</button>
             </div>
           </section>
         ) : (

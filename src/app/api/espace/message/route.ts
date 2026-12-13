@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from 'next/server';
-import { getCandidateFromCookie } from '@/lib/locale';
+import { getCandidateFromSession } from '@/lib/session-cookies';
 import { MESSAGE_MAX, postMessage } from '@/lib/messages';
 
 export const dynamic = 'force-dynamic';
@@ -7,7 +7,7 @@ const refuse = (error: string) => NextResponse.json({ error }, { status: 409 });
 
 /** The candidate writes to her coach, under one of her exchanges (`proposalId`) or on its own (null). */
 export async function POST(req: NextRequest) {
-  const c = await getCandidateFromCookie();
+  const c = await getCandidateFromSession();
   if (!c) return NextResponse.json({ error: 'no_session' }, { status: 401 });
   const b = (await req.json().catch(() => null)) as { proposalId?: unknown; body?: unknown } | null;
   if (!b || typeof b !== 'object' || typeof b.body !== 'string') return refuse('Message non valide.');

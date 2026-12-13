@@ -5,6 +5,7 @@ import { spawnSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import postgres from 'postgres';
 import './next-stub.mjs';
+import { startDossier } from './start-dossier.mjs';
 import { resolveDatabaseUrl } from '../../src/lib/env.ts';
 import { addDays, todayIso } from '../../src/lib/dates.ts';
 
@@ -14,6 +15,7 @@ const admin = adminUrl ? postgres(adminUrl, { max: 1, onnotice: () => {} }) : nu
 let dbName = ''; let data; let diag; let db; let raw; let cal; let reminders;
 const urlFor = (d) => { const u = new URL(adminUrl.replace(/^postgres(ql)?:/, 'http:')); u.pathname = `/${d}`; u.search = ''; return u.toString().replace(/^http:/, 'postgres:'); };
 const day = (n) => addDays(todayIso(), n); // a day relative to the run, in the programme's zone like the code under test (never the UTC date: they differ for an hour a day)
+const who = async (id) => (await raw`select * from candidates where id = ${id}`)[0];
 let ip = 40;
 const fresh = () => ({ box: `cal${crypto.randomBytes(4).toString('hex')}`, ip: `198.51.100.${ip++}` });
 const profile = (box, city, extra = {}) => ({ P1: 'Awa Test', P2: city, P3: '+237 612 345 678', P4: `${box}@example.org`, P6: 'étudiante', P7: '1-3', ...extra });
@@ -62,22 +64,21 @@ test('with a rehearsal day, an event on or before it is no longer offered; an un
 test('a new candidate can start only on an offered event', { skip }, async () => {
   for (const [city, why] of [['autre', 'Autre'], ['sansdate', 'no date'], ['flou', 'unreadable date'], ['passe', 'past'], ['inconnu', 'unknown']]) {
     const { box, ip } = fresh();
-    const r = await diag.submitScreen(null, 'profile', profile(box, city, city === 'autre' ? { P2o: 'DevFest Test' } : {}), 'fr', ip);
+    const r = await diag.submitScreen(undefined, 'profile', profile(box, city, city === 'autre' ? { P2o: 'DevFest Test' } : {}), 'fr', ip);
     assert.equal(r.ok, false, why);
     assert.ok(r.errors?.P2, `${why}: the event answer is refused`);
   }
   const { box, ip } = fresh();
-  const ok = await diag.submitScreen(null, 'profile', profile(box, 'ouvert'), 'fr', ip);
-  assert.equal(ok.ok, true, JSON.stringify(ok));
+  const ok = await startDossier(profile(box, 'ouvert'), ip);
 });
 
 test('the wizard state offers the same events, and the coach space still names the event of an existing dossier', { skip }, async () => {
-  const [old] = await raw`insert into candidates (token, name, email, city, city_other, branch, status) values ('t-old', 'Ancienne', 'old@example.org', 'autre', 'DevFest Kribi', 'A', 'en_cours') returning id`;
+  const [old] = await raw`insert into candidates (name, email, city, city_other, branch, status) values ('Ancienne', 'old@example.org', 'autre', 'DevFest Kribi', 'A', 'en_cours') returning id`;
   const c = await data.getCandidate(old.id);
   assert.deepEqual((await diag.wizardState(c)).refs.events.map((e) => e.value).sort(), ['autre', 'ouvert', 'tard'], 'her own event stays in her list, so the choice she made is still shown');
   assert.deepEqual((await diag.wizardState({ ...c, city: null })).refs.events.map((e) => e.value).sort(), ['ouvert', 'tard']);
   assert.equal(await data.eventLabelFor(c), 'DevFest Kribi');
-  const [other] = await raw`insert into candidates (token, name, email, city, branch, status) values ('t-pass', 'Passée', 'pass@example.org', 'passe', 'A', 'en_cours') returning id`;
+  const [other] = await raw`insert into candidates (name, email, city, branch, status) values ('Passée', 'pass@example.org', 'passe', 'A', 'en_cours') returning id`;
   assert.equal(await data.eventLabelFor(await data.getCandidate(other.id)), 'Passé');
 });
 
@@ -86,40 +87,38 @@ const reset = async () => { await db.setSetting('interest_deadline', ''); await 
 test('after the last day to send an interest nobody starts or goes on, unless the team admitted her; the deadline day itself is open', { skip }, async () => {
   await reset();
   const { box, ip } = fresh();
-  const started = await diag.submitScreen(null, 'profile', profile(box, 'ouvert'), 'fr', ip);
-  assert.equal(started.ok, true, JSON.stringify(started));
-  const token = started.token;
+  const started = await startDossier(profile(box, 'ouvert'), ip);
+  const sid = started.id;
   const before = (await raw`select count(*)::int as n from candidates`)[0].n;
 
   await db.setSetting('interest_deadline', day(0));
-  assert.equal((await diag.submitScreen(token, 'diag1', { D1: 'premiere', D2: 2, D3: ['trac'] }, 'fr')).ok, true, 'the deadline day is still open');
+  assert.equal((await diag.submitScreen(await who(sid), 'diag1', { D1: 'premiere', D2: 2, D3: ['trac'] }, 'fr')).ok, true, 'the deadline day is still open');
   const second = fresh();
-  assert.equal((await diag.submitScreen(null, 'profile', profile(second.box, 'ouvert'), 'fr', second.ip)).ok, true, 'a new one too');
+  assert.equal((await diag.submitScreen(undefined, 'profile', profile(second.box, 'ouvert'), 'fr', second.ip)).fatal, 'code_needed', 'a new one too');
 
   await db.setSetting('interest_deadline', day(-1));
   const late = fresh();
-  assert.deepEqual(await diag.submitScreen(null, 'profile', profile(late.box, 'ouvert'), 'fr', late.ip), { ok: false, errors: {}, fatal: 'closed', closedOn: day(-1) });
-  assert.equal((await raw`select count(*)::int as n from candidates`)[0].n, before + 1, 'no dossier is created once closed');
-  assert.deepEqual(await diag.submitScreen(token, 'diag2', { D4: 'atelier', P5: 'fr', D5: '1-2', D6: 'A', T5: 'non' }, 'fr'), { ok: false, errors: {}, fatal: 'closed', closedOn: day(-1) }, 'an unfinished form is closed too');
+  assert.deepEqual(await diag.submitScreen(undefined, 'profile', profile(late.box, 'ouvert'), 'fr', late.ip), { ok: false, errors: {}, fatal: 'closed', closedOn: day(-1) });
+  assert.equal((await raw`select count(*)::int as n from candidates`)[0].n, before, 'no dossier is created once closed');
+  assert.deepEqual(await diag.submitScreen(await who(sid), 'diag2', { D4: 'atelier', P5: 'fr', D5: '1-2', D6: 'A', T5: 'non' }, 'fr'), { ok: false, errors: {}, fatal: 'closed', closedOn: day(-1) }, 'an unfinished form is closed too');
 
-  await raw`update candidates set admitted_late_at = now() at time zone 'utc' where token = ${token}`;
-  assert.equal((await diag.submitScreen(token, 'diag2', { D4: 'atelier', P5: 'fr', D5: '1-2', D6: 'A', T5: 'non' }, 'fr')).ok, true, 'admitted: she goes on');
-  assert.equal((await diag.submitScreen(null, 'profile', profile(late.box, 'ouvert'), 'fr', late.ip)).fatal, 'closed', 'admission is for her only');
+  await raw`update candidates set admitted_late_at = now() at time zone 'utc' where id = ${sid}`;
+  assert.equal((await diag.submitScreen(await who(sid), 'diag2', { D4: 'atelier', P5: 'fr', D5: '1-2', D6: 'A', T5: 'non' }, 'fr')).ok, true, 'admitted: she goes on');
+  assert.equal((await diag.submitScreen(undefined, 'profile', profile(late.box, 'ouvert'), 'fr', late.ip)).fatal, 'closed', 'admission is for her only');
 
   await db.setSetting('interest_deadline', 'bientôt');
-  assert.equal((await diag.submitScreen(null, 'profile', profile(late.box, 'ouvert'), 'fr', late.ip)).ok, true, 'an unreadable date closes nothing');
+  assert.equal((await diag.submitScreen(undefined, 'profile', profile(late.box, 'ouvert'), 'fr', late.ip)).fatal, 'code_needed', 'an unreadable date closes nothing');
   await reset();
 });
 
 test('with no event on offer a new candidate cannot start, one who has started goes on', { skip }, async () => {
   await reset();
   const { box, ip } = fresh();
-  const started = await diag.submitScreen(null, 'profile', profile(box, 'ouvert'), 'fr', ip);
-  assert.equal(started.ok, true);
+  const started = await startDossier(profile(box, 'ouvert'), ip);
   await db.setSetting('rehearsal_date', day(200)); // after every event: none is offered
   const other = fresh();
-  assert.deepEqual(await diag.submitScreen(null, 'profile', profile(other.box, 'ouvert'), 'fr', other.ip), { ok: false, errors: {}, fatal: 'closed', closedOn: null });
-  assert.equal((await diag.submitScreen(started.token, 'diag1', { D1: 'premiere', D2: 2, D3: ['trac'] }, 'fr')).ok, true);
+  assert.deepEqual(await diag.submitScreen(undefined, 'profile', profile(other.box, 'ouvert'), 'fr', other.ip), { ok: false, errors: {}, fatal: 'closed', closedOn: null });
+  assert.equal((await diag.submitScreen(await who(started.id), 'diag1', { D1: 'premiere', D2: 2, D3: ['trac'] }, 'fr')).ok, true);
   assert.deepEqual(await (await import('../../src/lib/admission.ts')).admission(null), { open: false, closedOn: null });
   await reset();
 });
@@ -129,8 +128,8 @@ test('reminders to finish the form stop once it is closed, unless she was admitt
   const reminders = await import('../../src/lib/reminders.ts');
   await db.setSetting('reminders_enabled', 'true');
   const mk = async (name, extra = '') => {
-    const [r] = await raw`insert into candidates (token, name, email, city, branch, status, last_activity_at, admitted_late_at)
-      values (${crypto.randomBytes(6).toString('hex')}, ${name}, ${name.toLowerCase() + crypto.randomBytes(3).toString('hex') + '@example.org'}, 'ouvert', 'A', 'en_cours', (now() at time zone 'utc') - interval '3 days', ${extra ? new Date() : null}) returning id`;
+    const [r] = await raw`insert into candidates (name, email, city, branch, status, last_activity_at, admitted_late_at)
+      values (${name}, ${name.toLowerCase() + crypto.randomBytes(3).toString('hex') + '@example.org'}, 'ouvert', 'A', 'en_cours', (now() at time zone 'utc') - interval '3 days', ${extra ? new Date() : null}) returning id`;
     return r.id;
   };
   const plain = await mk('Plain');
@@ -154,21 +153,20 @@ const DIAG1 = { D1: 'premiere', D2: 2, D3: ['legitime', 'trac'] };
 const DIAG2 = { D4: 'atelier', P5: 'fr', D5: '1-2', D6: 'B', T5: 'non' };
 async function walkToLastScreen() {
   const { box, ip } = fresh();
-  const first = await diag.submitScreen(null, 'profile', profile(box, 'ouvert'), 'fr', ip);
-  assert.equal(first.ok, true, JSON.stringify(first));
-  for (const [screen, values] of [['diag1', DIAG1], ['diag2', DIAG2], ['b1', { B1: 'web', B3: 'tous' }]]) assert.equal((await diag.submitScreen(first.token, screen, values, 'fr')).ok, true, screen);
-  const [row] = await raw`select id from candidates where token = ${first.token}`;
-  return { token: first.token, id: row.id };
+  const first = await startDossier(profile(box, 'ouvert'), ip);
+  for (const [screen, values] of [['diag1', DIAG1], ['diag2', DIAG2], ['b1', { B1: 'web', B3: 'tous' }]]) assert.equal((await diag.submitScreen(first, screen, values, 'fr')).ok, true, screen);
+  const [row] = await raw`select id from candidates where id = ${first.id}`;
+  return { id: row.id };
 }
 const waitFor = async (fn, ms = 3000) => { const end = Date.now() + ms; while (Date.now() < end) { if (await fn()) return true; await new Promise((r) => setTimeout(r, 50)); } return false; };
 
 test('the last screen finishes the form in one transaction: when finishing fails nothing is half done, and she can send it again', { skip }, async () => {
   await reset();
-  const { token, id } = await walkToLastScreen();
+  const { id } = await walkToLastScreen();
   await raw`create or replace function ss_fail_subject() returns trigger language plpgsql as $$ begin raise exception 'finishing failed on purpose'; end $$`;
   await raw`create trigger ss_fail_subject before insert on subjects for each row execute function ss_fail_subject()`;
   try {
-    await assert.rejects(() => diag.submitScreen(token, 'b2', { B4: ['retour'] }, 'fr'), /finishing failed on purpose/);
+    await assert.rejects(async () => diag.submitScreen(await who(id), 'b2', { B4: ['retour'] }, 'fr'), /finishing failed on purpose/);
   } finally {
     await raw`drop trigger if exists ss_fail_subject on subjects`;
   }
@@ -176,7 +174,7 @@ test('the last screen finishes the form in one transaction: when finishing fails
   assert.deepEqual({ ...stuck }, { current_screen: 'b2', completed_at: null, status: 'en_cours' }, 'not « done » without its end date, not half finished');
   assert.equal((await raw`select count(*)::int as n from answers where candidate_id = ${id} and code = 'B4'`)[0].n, 0, 'the last answers were not kept either: she sends the page again');
 
-  const again = await diag.submitScreen(token, 'b2', { B4: ['retour'] }, 'fr');
+  const again = await diag.submitScreen(await who(id), 'b2', { B4: ['retour'] }, 'fr');
   assert.deepEqual([again.ok, again.completed, again.next], [true, true, 'done']);
   const [done] = await raw`select current_screen, completed_at, status from candidates where id = ${id}`;
   assert.equal(done.current_screen, 'done'); assert.ok(done.completed_at); assert.equal(done.status, 'diagnostic_recu');
@@ -186,8 +184,8 @@ test('the last screen finishes the form in one transaction: when finishing fails
 
 test('two simultaneous sends of the last screen finish the form once', { skip }, async () => {
   await reset();
-  const { token, id } = await walkToLastScreen();
-  const both = await Promise.all([diag.submitScreen(token, 'b2', { B4: ['retour'] }, 'fr'), diag.submitScreen(token, 'b2', { B4: ['retour'] }, 'fr')]);
+  const { id } = await walkToLastScreen();
+  const both = await Promise.all([diag.submitScreen(await who(id), 'b2', { B4: ['retour'] }, 'fr'), diag.submitScreen(await who(id), 'b2', { B4: ['retour'] }, 'fr')]);
   assert.ok(both.every((r) => r.ok), JSON.stringify(both));
   assert.equal((await raw`select count(*)::int as n from status_history where candidate_id = ${id} and new_status = 'diagnostic_recu'`)[0].n, 1, 'one status change');
   assert.equal((await raw`select count(*)::int as n from subjects where candidate_id = ${id}`)[0].n, 1);
@@ -195,8 +193,8 @@ test('two simultaneous sends of the last screen finish the form once', { skip },
 
 test('a dossier left « done » without an end date is finished when it is opened, dated from her last send, even after the closing day', { skip }, async () => {
   await reset();
-  const [row] = await raw`insert into candidates (token, name, email, city, branch, status, current_screen, last_activity_at)
-    values ('t-stuck', 'Bloquée', 'stuck@example.org', 'ouvert', 'B', 'en_cours', 'done', '2026-09-30 22:30:00') returning id`;
+  const [row] = await raw`insert into candidates (name, email, city, branch, status, current_screen, last_activity_at)
+    values ('Bloquée', 'stuck@example.org', 'ouvert', 'B', 'en_cours', 'done', '2026-09-30 22:30:00') returning id`;
   await db.setSetting('interest_deadline', day(-10)); // closed for everyone else
   const c = await data.getCandidate(row.id);
   assert.equal(diag.isStuck(c), true);
@@ -207,7 +205,7 @@ test('a dossier left « done » without an end date is finished when it is opene
   assert.equal((await raw`select count(*)::int as n from subjects where candidate_id = ${row.id}`)[0].n, 1);
   assert.equal(diag.isStuck(healed), false);
   assert.equal(await diag.healStuck(healed), healed, 'nothing to do the second time');
-  const quiet = await data.getCandidate((await raw`insert into candidates (token, name, branch, status, current_screen) values ('t-mid', 'Milieu', 'B', 'en_cours', 'b2') returning id`)[0].id);
+  const quiet = await data.getCandidate((await raw`insert into candidates (name, branch, status, current_screen) values ('Milieu', 'B', 'en_cours', 'b2') returning id`)[0].id);
   assert.equal((await diag.healStuck(quiet)).completed_at, null, 'a dossier still being filled is left alone');
   await reset();
 });
@@ -219,14 +217,14 @@ const journal = async (id) => (await raw`select key from calendar_reminders wher
 let seq = 0;
 async function stalled(extra = {}) {
   const n = ++seq;
-  const [r] = await raw`insert into candidates (token, name, email, city, branch, status, current_screen, locale)
-    values (${'cal-s' + n + crypto.randomBytes(3).toString('hex')}, ${'Etape' + n}, ${`step${n}${crypto.randomBytes(3).toString('hex')}@example.org`}, 'ouvert', 'A', 'en_cours', 'a2', 'fr') returning id`;
+  const [r] = await raw`insert into candidates (name, email, city, branch, status, current_screen, locale)
+    values (${'Etape' + n}, ${`step${n}${crypto.randomBytes(3).toString('hex')}@example.org`}, 'ouvert', 'A', 'en_cours', 'a2', 'fr') returning id`;
   return r.id;
 }
 async function finished(step, extra = {}) {
   const n = ++seq;
-  const [r] = await raw`insert into candidates (token, name, email, city, branch, status, current_screen, completed_at, locale, photo_validated_at)
-    values (${'cal-f' + n + crypto.randomBytes(3).toString('hex')}, ${'Finie' + n}, ${`fin${n}${crypto.randomBytes(3).toString('hex')}@example.org`}, 'ouvert', 'D', 'diagnostic_recu', 'done', now() at time zone 'utc', 'fr', ${step === 'soumission' || step === 'photo' ? new Date() : null}) returning id`;
+  const [r] = await raw`insert into candidates (name, email, city, branch, status, current_screen, completed_at, locale, photo_validated_at)
+    values (${'Finie' + n}, ${`fin${n}${crypto.randomBytes(3).toString('hex')}@example.org`}, 'ouvert', 'D', 'diagnostic_recu', 'done', now() at time zone 'utc', 'fr', ${step === 'soumission' || step === 'photo' ? new Date() : null}) returning id`;
   // branch D starts at the subject: one sent to her and waiting, or approved
   if (step === 'sujet') await raw`insert into proposals (candidate_id, kind, payload, state) values (${r.id}, 'sujet', '{}', 'envoyee')`;
   if (step === 'soumission') await raw`insert into proposals (candidate_id, kind, payload, state, response, answered_at) values (${r.id}, 'sujet', '{}', 'repondue', 'approuvee', now() at time zone 'utc')`;
@@ -366,8 +364,8 @@ async function withBrokenResend(fn) {
     for (const [env, v] of [['RESEND_API_KEY', saved.key], ['RESEND_API_URL', saved.url], ['RESEND_MIN_GAP_MS', saved.gap]]) { if (v === undefined) delete process.env[env]; else process.env[env] = v; }
   }
 }
-const stuckCandidate = async (status, branch = 'B') => (await raw`insert into candidates (token, name, email, city, branch, status, current_screen, last_activity_at, coach_id)
-  values (${'t-st' + crypto.randomBytes(5).toString('hex')}, 'Bloquée', ${`st${crypto.randomBytes(4).toString('hex')}@example.org`}, 'ouvert', ${branch}, ${status}, 'done', '2026-09-30 22:30:00', null) returning id`)[0].id;
+const stuckCandidate = async (status, branch = 'B') => (await raw`insert into candidates (name, email, city, branch, status, current_screen, last_activity_at, coach_id)
+  values ('Bloquée', ${`st${crypto.randomBytes(4).toString('hex')}@example.org`}, 'ouvert', ${branch}, ${status}, 'done', '2026-09-30 22:30:00', null) returning id`)[0].id;
 
 test('recovering a dossier the team already set aside finishes it but leaves its status alone and sends nothing; a failing recovery never throws', { skip }, async () => {
   await clean();
@@ -392,18 +390,17 @@ test('recovering a dossier the team already set aside finishes it but leaves its
 test('a dossier keeps the event she chose when she saves her profile again, even one no longer offered or « Autre »; she cannot move to a closed one', { skip }, async () => {
   await reset();
   const { box, ip } = fresh();
-  const first = await diag.submitScreen(null, 'profile', profile(box, 'ouvert'), 'fr', ip);
-  assert.equal(first.ok, true);
+  const first = await startDossier(profile(box, 'ouvert'), ip);
   await db.setSetting('rehearsal_date', day(70)); // 'ouvert' (day 60) is no longer offered to new candidates
-  assert.equal((await diag.submitScreen(first.token, 'profile', profile(box, 'ouvert', { P1: 'Awa Corrigé' }), 'fr', ip)).ok, true, 'her own event is kept');
-  const moved = await diag.submitScreen(first.token, 'profile', profile(box, 'passe'), 'fr', ip);
+  assert.equal((await diag.submitScreen(await who(first.id), 'profile', profile(box, 'ouvert', { P1: 'Awa Corrigé' }), 'fr', ip)).ok, true, 'her own event is kept');
+  const moved = await diag.submitScreen(await who(first.id), 'profile', profile(box, 'passe'), 'fr', ip);
   assert.ok(moved.errors?.P2, 'but she cannot pick another closed event');
   await reset();
   const old = fresh();
-  await raw`insert into candidates (token, name, email, city, city_other, branch, status, current_screen) values (${'t-old' + old.box}, 'Ancienne', ${`${old.box}@example.org`}, 'autre', 'DevFest Kribi', 'A', 'en_cours', 'a1')`;
-  const re = await diag.submitScreen('t-old' + old.box, 'profile', profile(old.box, 'autre', { P2o: 'DevFest Kribi' }), 'fr', old.ip);
+  const [oldRow] = await raw`insert into candidates (name, email, city, city_other, branch, status, current_screen) values ('Ancienne', ${`${old.box}@example.org`}, 'autre', 'DevFest Kribi', 'A', 'en_cours', 'a1') returning id`;;
+  const re = await diag.submitScreen(await who(oldRow.id), 'profile', profile(old.box, 'autre', { P2o: 'DevFest Kribi' }), 'fr', old.ip);
   assert.equal(re.ok, true, JSON.stringify(re));
-  assert.equal((await raw`select city, city_other from candidates where token = ${'t-old' + old.box}`)[0].city, 'autre');
+  assert.equal((await raw`select city, city_other from candidates where email = ${`${old.box}@example.org`}`)[0].city, 'autre');
 });
 
 test('the reminders follow her own event: nothing once it is over or her call has closed, a past closing date is never quoted, « Autre » is matched by name', { skip }, async () => {
@@ -504,16 +501,15 @@ test('a week before her event\'s call for speakers closes, the event leaves the 
   await reset();
   await raw`update devfest_events set cfp_close_date = null where city = 'ouvert'`; // the reminder tests above leave a call date on it
   const { box, ip } = fresh();
-  const started = await diag.submitScreen(null, 'profile', profile(box, 'ouvert'), 'fr', ip);
-  assert.equal(started.ok, true, JSON.stringify(started));
+  const started = await startDossier(profile(box, 'ouvert'), ip);
   const { admission } = await import('../../src/lib/admission.ts');
-  const her = async () => (await raw`select * from candidates where token = ${started.token}`)[0];
+  const her = async () => (await raw`select * from candidates where id = ${started.id}`)[0];
   assert.deepEqual(await admission(await her()), { open: true });
   await raw`update devfest_events set cfp_close_date = ${day(6)} where city = 'ouvert'`; // its last day was yesterday
   assert.ok(!(await data.getFormRefs()).events.some((e) => e.value === 'ouvert'), 'no longer offered to a new candidate');
   assert.deepEqual(await admission(await her()), { open: false, closedOn: day(-1) });
-  assert.equal((await diag.submitScreen(started.token, 'diag1', { D1: 'premiere', D2: 2, D3: ['trac'] }, 'fr')).fatal, 'closed');
-  await raw`update candidates set admitted_late_at = now() at time zone 'utc' where token = ${started.token}`;
+  assert.equal((await diag.submitScreen(await who(started.id), 'diag1', { D1: 'premiere', D2: 2, D3: ['trac'] }, 'fr')).fatal, 'closed');
+  await raw`update candidates set admitted_late_at = now() at time zone 'utc' where id = ${started.id}`;
   assert.deepEqual(await admission(await her()), { open: true }, 'admitted by the team');
   await raw`update devfest_events set cfp_close_date = ${day(7)} where city = 'ouvert'`;
   assert.ok((await data.getFormRefs()).events.some((e) => e.value === 'ouvert'), 'the last day itself is open');

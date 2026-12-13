@@ -5,6 +5,7 @@ import { spawnSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import postgres from 'postgres';
 import './next-stub.mjs';
+import { startDossier } from './start-dossier.mjs';
 import { resolveDatabaseUrl } from '../../src/lib/env.ts';
 import { addDays, todayIso } from '../../src/lib/dates.ts';
 
@@ -14,22 +15,22 @@ const admin = adminUrl ? postgres(adminUrl, { max: 1, onnotice: () => {} }) : nu
 let dbName = ''; let data; let diag; let db; let raw; let adminData;
 const urlFor = (d) => { const u = new URL(adminUrl.replace(/^postgres(ql)?:/, 'http:')); u.pathname = `/${d}`; u.search = ''; return u.toString().replace(/^http:/, 'postgres:'); };
 const day = (n) => addDays(todayIso(), n);
+const who = async (id) => (await raw`select * from candidates where id = ${id}`)[0];
 let ip = 60;
 const fresh = () => ({ box: `tr${crypto.randomBytes(4).toString('hex')}`, ip: `198.51.100.${ip++}` });
 const profile = (box, city) => ({ P1: 'Awa Test', P2: city, P3: '+237 612 345 678', P4: `${box}@example.org`, P6: 'étudiante', P7: '1-3' });
 const DIAG1 = { D1: 'premiere', D2: 2, D3: ['trac'] };
 const DIAG2 = { D4: 'atelier', P5: 'fr', D5: '1-2', D6: 'A', T5: 'oui' };
 const TRANS = { T1: ['mentorat'], T2: 'Une amie, sur Git, en pair programming', T3: 'Git en une heure', T4: ['atelier'] };
-/** A candidate on `city` who has sent the profile, diag1 and diag2; returns her token, id and the answer to diag2. */
+/** A candidate on `city` who has sent the profile, diag1 and diag2; returns her id and the answer to diag2. */
 async function upToDiag2(city) {
   const { box, ip: from } = fresh();
-  const p = await diag.submitScreen(null, 'profile', profile(box, city), 'fr', from);
-  assert.equal(p.ok, true, JSON.stringify(p));
-  assert.equal((await diag.submitScreen(p.token, 'diag1', DIAG1, 'fr')).ok, true);
-  const d = await diag.submitScreen(p.token, 'diag2', DIAG2, 'fr');
+  const p = await startDossier(profile(box, city), from);
+  assert.equal((await diag.submitScreen(await who(p.id), 'diag1', DIAG1, 'fr')).ok, true);
+  const d = await diag.submitScreen(await who(p.id), 'diag2', DIAG2, 'fr');
   assert.equal(d.ok, true, JSON.stringify(d));
-  const [{ id }] = await raw`select id from candidates where token = ${p.token}`;
-  return { token: p.token, id, box, after: d };
+  const [{ id }] = await raw`select id from candidates where id = ${p.id}`;
+  return { id, box, after: d };
 }
 const codes = async (id) => (await raw`select code from answers where candidate_id = ${id} order by code`).map((r) => r.code);
 
@@ -63,7 +64,7 @@ test('refs list the events that ask the transmission questions', { skip }, async
 test('an event with the switch: diag2 leads to the transmission screen, then to the branch', { skip }, async () => {
   const c = await upToDiag2('iwd');
   assert.equal(c.after.next, 'transmission');
-  const t = await diag.submitScreen(c.token, 'transmission', TRANS, 'fr');
+  const t = await diag.submitScreen(await who(c.id), 'transmission', TRANS, 'fr');
   assert.equal(t.ok, true, JSON.stringify(t));
   assert.equal(t.next, 'a1');
   for (const x of ['T1', 'T2', 'T3', 'T4', 'T5']) assert.ok((await codes(c.id)).includes(x), x);
@@ -72,7 +73,7 @@ test('an event with the switch: diag2 leads to the transmission screen, then to 
 test('an event without the switch: diag2 leads straight to the branch; the transmission screen is refused', { skip }, async () => {
   const c = await upToDiag2('devfest');
   assert.equal(c.after.next, 'a1');
-  const t = await diag.submitScreen(c.token, 'transmission', TRANS, 'fr');
+  const t = await diag.submitScreen(await who(c.id), 'transmission', TRANS, 'fr');
   assert.equal(t.ok, false);
   assert.equal(t.fatal, 'wrong_branch');
   assert.ok(!(await codes(c.id)).includes('T1'));
@@ -80,17 +81,17 @@ test('an event without the switch: diag2 leads straight to the branch; the trans
 
 test('moving to an event without the switch erases T1–T4; unchecking the switch keeps them', { skip }, async () => {
   const a = await upToDiag2('iwd');
-  assert.equal((await diag.submitScreen(a.token, 'transmission', TRANS, 'fr')).ok, true);
-  assert.equal((await diag.submitScreen(a.token, 'profile', profile(a.box, 'devfest'), 'fr')).ok, true);
+  assert.equal((await diag.submitScreen(await who(a.id), 'transmission', TRANS, 'fr')).ok, true);
+  assert.equal((await diag.submitScreen(await who(a.id), 'profile', profile(a.box, 'devfest'), 'fr')).ok, true);
   const left = await codes(a.id);
   for (const x of ['T1', 'T2', 'T3', 'T4']) assert.ok(!left.includes(x), `${x} erased`);
   assert.ok(left.includes('T5'), 'the « marraine » answer stays: it is asked for every event');
 
   const b = await upToDiag2('iwd');
-  assert.equal((await diag.submitScreen(b.token, 'transmission', TRANS, 'fr')).ok, true);
+  assert.equal((await diag.submitScreen(await who(b.id), 'transmission', TRANS, 'fr')).ok, true);
   await raw`update devfest_events set ask_transmission = 0 where city = 'iwd'`;
   try {
-    assert.equal((await diag.submitScreen(b.token, 'profile', profile(b.box, 'iwd'), 'fr')).ok, true);
+    assert.equal((await diag.submitScreen(await who(b.id), 'profile', profile(b.box, 'iwd'), 'fr')).ok, true);
     for (const x of ['T1', 'T2', 'T3', 'T4']) assert.ok((await codes(b.id)).includes(x), `${x} kept`);
   } finally { await raw`update devfest_events set ask_transmission = 1 where city = 'iwd'`; }
 });
@@ -103,7 +104,7 @@ test('a pointer left on the transmission screen after the switch is turned off r
   try {
     const cand = await data.getCandidate(c.id);
     assert.equal((await diag.wizardState(cand)).candidate.current, 'a1', 'the screen after it, none skipped');
-    const r = await diag.submitScreen(c.token, 'a1', { A2: ['web'] }, 'fr');
+    const r = await diag.submitScreen(await who(c.id), 'a1', { A2: ['web'] }, 'fr');
     assert.equal(r.ok, true, JSON.stringify(r));
     assert.equal(r.next, 'a2');
   } finally { await raw`update devfest_events set ask_transmission = 1 where city = 'iwd'`; }
@@ -124,20 +125,19 @@ test('the admin list knows her « marraine » answer and whether her event asks 
 
 test('the transmission screen sent before diag2 is refused: it never finishes a form without a branch', { skip }, async () => {
   const { box, ip: from } = fresh();
-  const p = await diag.submitScreen(null, 'profile', profile(box, 'iwd'), 'fr', from);
-  assert.equal(p.ok, true);
-  const t = await diag.submitScreen(p.token, 'transmission', TRANS, 'fr');
+  const p = await startDossier(profile(box, 'iwd'), from);
+  const t = await diag.submitScreen(await who(p.id), 'transmission', TRANS, 'fr');
   assert.equal(t.ok, false, JSON.stringify(t));
   assert.equal(t.fatal, 'wrong_branch');
-  const [row] = await raw`select completed_at, status from candidates where token = ${p.token}`;
+  const [row] = await raw`select completed_at, status from candidates where id = ${p.id}`;
   assert.equal(row.completed_at, null);
   assert.equal(row.status, 'en_cours');
 });
 
 test('moving past diag2 to an event with the switch sends her back to the transmission screen', { skip }, async () => {
   const c = await upToDiag2('devfest');
-  assert.equal((await diag.submitScreen(c.token, 'a1', { A2: ['web'] }, 'fr')).ok, true);
+  assert.equal((await diag.submitScreen(await who(c.id), 'a1', { A2: ['web'] }, 'fr')).ok, true);
   assert.equal((await raw`select current_screen from candidates where id = ${c.id}`)[0].current_screen, 'a2');
-  assert.equal((await diag.submitScreen(c.token, 'profile', profile(c.box, 'iwd'), 'fr')).ok, true);
+  assert.equal((await diag.submitScreen(await who(c.id), 'profile', profile(c.box, 'iwd'), 'fr')).ok, true);
   assert.equal((await diag.wizardState(await data.getCandidate(c.id))).candidate.current, 'transmission', 'she resumes where the new questions are');
 });
