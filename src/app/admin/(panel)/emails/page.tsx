@@ -2,7 +2,7 @@ import Link from 'next/link';
 import { all } from '@/lib/db';
 import { fmtDate } from '@/lib/i18n';
 import { mailConfigured } from '@/lib/mail';
-import { requireCoach } from '@/lib/auth';
+import { pageGate } from '@/lib/authz';
 import { one } from '@/lib/admin-format';
 
 export const dynamic = 'force-dynamic';
@@ -22,8 +22,8 @@ const kindLabel = (kind: string) => {
 const STATUS: Record<string, [string, string]> = { sent: ['envoyé', 'is-green'], failed: ['échec', 'is-red'], logged: ['journalisé', ''] };
 
 export default async function Emails({ searchParams }: { searchParams: Promise<{ id?: string | string[] }> }) {
-  await requireCoach();
   const sp = await searchParams;
+  await pageGate('emails.view');
   const rows = await all<{ id: number; kind: string; to_addr: string; subject: string; status: string; error: string | null; at: string; body_text: string; candidate_id: number | null }>(
     'SELECT * FROM email_log ORDER BY id DESC LIMIT 200');
   const open = rows.find((r) => String(r.id) === one(sp.id));

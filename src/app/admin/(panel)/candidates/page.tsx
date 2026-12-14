@@ -4,7 +4,7 @@ import { STATUSES, statusLabel } from '@/lib/db';
 import { listCoaches } from '@/lib/data';
 import { fmtDate } from '@/lib/i18n';
 import { norm, initials } from '@/lib/text';
-import { requireCoach } from '@/lib/auth';
+import { can, pageGate, scopeOf } from '@/lib/authz';
 import { screenProgress } from '@/lib/reminders';
 import { MENTOR_FILTERS, matchesMentor } from '@/lib/mentors';
 import { BRANCH_SHORT, elapsed, one, pageList, statusTone } from '@/lib/admin-format';
@@ -33,11 +33,14 @@ const ORDER_CHOICES: [string, string][] = [['activity-desc', 'Activité récente
 const TODO = 'a_traiter';
 
 export default async function Candidates({ searchParams }: { searchParams: Promise<SP> }) {
-  const me = await requireCoach();
   const raw = await searchParams;
+  const me = await pageGate('candidates.view');
   const sp = { q: one(raw.q), event: one(raw.event), status: one(raw.status), coach: one(raw.coach), start: one(raw.start), mentor: one(raw.mentor), order: one(raw.order), page: one(raw.page), msg: one(raw.msg) };
-  const all = await candidateRows({ kind: 'all' });
-  const coaches = await listCoaches();
+  const all = await candidateRows(scopeOf(me, 'candidates.view')!); // the gate let her in: her candidates, or all of them
+  // the coach filter (« À attribuer », « Mes candidates », a colleague) is for whoever assigns; anyone else sees only her own anyway
+  const canAssign = can(me, 'candidates.assign');
+  const coaches = canAssign ? await listCoaches() : [];
+  const others = coaches.filter((c) => c.id !== me.id);
   const domainRules = await loadDomainRules(); // once per render: the verdict per row is pure
   const disposable = disposableDomains();
   const blockedDomain = (email: string | null) => !!email && pureDomainVerdict(domainOf(email), domainRules, disposable) === 'refused';
@@ -54,7 +57,7 @@ export default async function Candidates({ searchParams }: { searchParams: Promi
   // « À traiter »: the candidates whose next step is the coach's (the same journey as the fiche), whatever their status
   const status = sp.status === TODO || STATUSES.some((s) => s.id === sp.status) ? sp.status : '';
   const event = events.includes(sp.event) ? sp.event : ''; // an unknown event or coach is ignored, as the drop-down shows it
-  const coachFilter = sp.coach === 'none' || coaches.some((c) => String(c.id) === sp.coach) ? sp.coach : ''; 
+  const coachFilter = canAssign && (sp.coach === 'none' || coaches.some((c) => String(c.id) === sp.coach)) ? sp.coach : '';
   const mentor = MENTOR_FILTERS.some(([v]) => v === sp.mentor) ? sp.mentor : ''; // « Marraines »: her answer to « support a future candidate in turn? »
 
   // every filter but the status: the status tabs count what each one would show
@@ -113,8 +116,15 @@ export default async function Candidates({ searchParams }: { searchParams: Promi
         </label>
         <label className="a-field-select"><span className="sr-only">Événement</span>
           <select name="event" defaultValue={event}><option value="">Tous les événements</option>{events.map((c) => <option key={c}>{c}</option>)}</select></label>
-        <label className="a-field-select"><span className="sr-only">Coach</span>
-          <select name="coach" defaultValue={coachFilter}><option value="">Toutes les coachs</option><option value="none">Non assignées</option>{coaches.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
+        {canAssign && (
+          <label className="a-field-select"><span className="sr-only">Coach</span>
+            <select name="coach" defaultValue={coachFilter}>
+              <option value="">Toutes les candidates</option>
+              <option value="none">À attribuer</option>
+              {(me.roles.includes('coach') || coachFilter === String(me.id)) && <option value={me.id}>Mes candidates</option>}
+              {others.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+            </select></label>
+        )}
         <label className="a-field-select"><span className="sr-only">Point de départ</span>
           <select name="start" defaultValue={start}><option value="">Tous les départs</option>{Object.entries(BRANCH_SHORT).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
         <label className="a-field-select"><span className="sr-only">Marraines</span>
@@ -168,7 +178,7 @@ export default async function Candidates({ searchParams }: { searchParams: Promi
                   <span role="cell" className="c-coach">
                     {r.coach_name
                       ? <span className={`a-coach${r.coach_id === me.id ? ' is-me' : ''}`} title={r.coach_name}>{initials(r.coach_name)}<span className="sr-only"> {r.coach_name}</span></span>
-                      : <span className="a-coach is-none">–<span className="sr-only">Non assignée</span></span>}
+                      : <span className="a-coach is-none">–<span className="sr-only">À attribuer</span></span>}
                   </span>
                   <span role="cell" className="a-muted c-when" title={fmtDate(r.updated_at, 'fr', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })}>il y a {elapsed(r.updated_at, now)}</span>
                   <span role="cell" className="a-chev a-hide-s a-hide-m" aria-hidden="true"><Icon name="chevron" /></span>

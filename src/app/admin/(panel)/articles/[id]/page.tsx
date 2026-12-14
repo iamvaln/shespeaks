@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { requireCoach } from '@/lib/auth';
+import { pageGate } from '@/lib/authz';
 import { getArticle } from '@/lib/articles';
 import { articlePhotos, MAX_ARTICLE_PHOTOS } from '@/lib/article-photos';
 import { isWritten, translationStale } from '@/lib/article-rules';
@@ -17,11 +17,12 @@ import '@/app/(public)/articles/articles.css';
 export const dynamic = 'force-dynamic';
 
 export default async function ArticleAdmin({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ msg?: string; err?: string }> }) {
-  await requireCoach();
-  const id = Number((await params).id);
+  const { id: rawId } = await params;
+  const sp = await searchParams;
+  await pageGate('articles.manage');
+  const id = Number(rawId);
   const a = await getArticle(id);
   if (!a) notFound();
-  const sp = await searchParams;
   const photos = await articlePhotos(id);
   const nums = photos.map((p) => p.num);
   const missing = [...new Set([...missingImages(a.body_fr ?? '', nums), ...missingImages(a.body_en ?? '', nums)])].sort((x, y) => x - y);

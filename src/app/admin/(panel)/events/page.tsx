@@ -1,6 +1,6 @@
 import { listEvents, eventName, getRefs, csvList } from '@/lib/data';
 import type { Option } from '@/lib/questions';
-import { requireCoach } from '@/lib/auth';
+import { pageGate } from '@/lib/authz';
 import { fmtDate } from '@/lib/i18n';
 import { countdown, daysUntil, todayIso } from '@/lib/dates';
 import { saveEventAction } from '../../actions';
@@ -35,7 +35,7 @@ function EventFields({ e, domains }: { e?: Awaited<ReturnType<typeof listEvents>
       <label className="a-label a-span">
         Description de l’événement (facultatif)
         <textarea className="a-textarea" name="description" defaultValue={e?.description ?? ''} maxLength={3000} placeholder="Ce que dit l’appel à speakers : public, ce qui est attendu des sessions, durées…" />
-        <span className="a-sub" style={{ fontWeight: 400, whiteSpace: 'normal' }}>Transmise à l’IA avec le thème, les formats et les thèmes ci-dessous quand une coach demande des suggestions de titres.</span>
+        <span className="a-sub" style={{ fontWeight: 400, whiteSpace: 'normal' }}>Transmise à l’IA avec le thème, les formats et les thèmes ci-dessous quand l’équipe demande des suggestions de titres.</span>
       </label>
       <fieldset className="a-label a-span" style={{ border: 0, padding: 0, margin: 0 }}>
         <legend style={{ padding: 0, marginBottom: 2 }}>Formats acceptés</legend>
@@ -61,8 +61,8 @@ function EventFields({ e, domains }: { e?: Awaited<ReturnType<typeof listEvents>
 
 export const metadata = { title: 'Événements' };
 export default async function Events({ searchParams }: { searchParams: Promise<{ msg?: string; err?: string }> }) {
-  await requireCoach();
   const sp = await searchParams;
+  await pageGate('events.manage');
   const [events, refs] = await Promise.all([listEvents(), getRefs()]);
   const today = todayIso();
   return (

@@ -1,5 +1,5 @@
 import { getSetting } from '@/lib/db';
-import { requireCoach } from '@/lib/auth';
+import { can, pageGate } from '@/lib/authz';
 import { getRefs, listEvents, refsToText } from '@/lib/data';
 import { calendarWarnings } from '@/lib/calendar';
 import { runCalendarReminders, type CalendarKind } from '@/lib/calendar-reminders';
@@ -14,8 +14,9 @@ export const dynamic = 'force-dynamic';
 export const metadata = { title: 'Paramètres' };
 const KIND_LABEL: Record<CalendarKind, string> = { closing: 'clôture du formulaire', exchange: 'échange à finir', submit: 'soumission' };
 export default async function Settings({ searchParams }: { searchParams: Promise<{ msg?: string; err?: string }> }) {
-  await requireCoach();
   const sp = await searchParams;
+  const me = await pageGate('settings.manage');
+  const canDomains = can(me, 'domains.manage'); // the « Domaines email » rules are a permission of their own
   const refs = await getRefs();
   let migrations: string[] | null = null;
   try {
@@ -24,7 +25,7 @@ export default async function Settings({ searchParams }: { searchParams: Promise
     migrations = null; // table absent: migrations were never run through the tracked runner
   }
   const stuck = await all<{ id: number; name: string | null; email: string | null; last_activity_at: string }>(`SELECT id, name, email, last_activity_at FROM candidates WHERE current_screen='done' AND completed_at IS NULL ORDER BY id`);
-  const domainRules = await all<{ id: number; domain: string; kind: 'block' | 'allow'; reason: string | null; created_at: string; coach_name: string | null }>(`SELECT r.id, r.domain, r.kind, r.reason, r.created_at, c.name AS coach_name FROM email_domain_rules r LEFT JOIN coaches c ON c.id = r.created_by ORDER BY r.domain`);
+  const domainRules = !canDomains ? [] : await all<{ id: number; domain: string; kind: 'block' | 'allow'; reason: string | null; created_at: string; coach_name: string | null }>(`SELECT r.id, r.domain, r.kind, r.reason, r.created_at, c.name AS coach_name FROM email_domain_rules r LEFT JOIN coaches c ON c.id = r.created_by ORDER BY r.domain`);
   const issues = checkEnv(process.env, { production: process.env.NODE_ENV === 'production' });
   const v = {
     notification_email: await getSetting('notification_email'), reminders_enabled: await getSetting('reminders_enabled'),
@@ -80,6 +81,7 @@ export default async function Settings({ searchParams }: { searchParams: Promise
         </section>
       )}
 
+      {canDomains && (
       <section id="domaines" className="a-card a-stack" aria-labelledby="h-domaines">
         <h2 id="h-domaines" className="a-h2">Domaines email</h2>
         <p className="a-muted" style={{ margin: 0 }}>Les adresses jetables connues sont déjà refusées à la création d’un dossier et au changement d’adresse. Ici, tu ajoutes un domaine à bloquer, ou une exception à autoriser (elle l’emporte sur la liste des adresses jetables). Une règle vaut aussi pour les sous-domaines. Elle ne touche jamais la connexion à un dossier ou à un compte existant.</p>
@@ -103,11 +105,12 @@ export default async function Settings({ searchParams }: { searchParams: Promise
           <div><button className="a-btn">Ajouter la règle</button></div>
         </form>
       </section>
+      )}
 
       <form action={saveSettingsAction} className="a-stack" style={{ gap: 20 }}>
         <section className="a-card a-stack">
           <h2 className="a-h2">Notifications</h2>
-          <p className="a-muted" style={{ margin: 0 }}>Chaque formulaire terminé, et chaque relance de candidate inachevée, est envoyé à la coach assignée <strong style={{ color: 'var(--ink)' }}>et</strong> aux adresses ci-dessous. {mailConfigured() ? 'Resend configuré : les emails partent réellement.' : 'RESEND_API_KEY absente : les emails sont seulement enregistrés (voir la page Emails).'}</p>
+          <p className="a-muted" style={{ margin: 0 }}>Chaque formulaire terminé, et chaque relance de candidate inachevée, est envoyé au coach de la candidate (sans coach : à tous les admins actifs) <strong style={{ color: 'var(--ink)' }}>et</strong> aux adresses ci-dessous. {mailConfigured() ? 'Resend configuré : les emails partent réellement.' : 'RESEND_API_KEY absente : les emails sont seulement enregistrés (voir la page Emails).'}</p>
           <label className="a-label">Email(s) de notification supplémentaires (séparés par des virgules)<input className="a-input" name="notification_email" defaultValue={v.notification_email} placeholder="admin@exemple.com" /></label>
         </section>
 
@@ -165,7 +168,7 @@ export default async function Settings({ searchParams }: { searchParams: Promise
 
         <section className="a-card a-stack">
           <h2 className="a-h2">Pistes de sujets</h2>
-          <p className="a-muted" style={{ margin: 0 }}>La candidate ne voit jamais les pistes : seulement ce que sa coach lui envoie depuis la fiche (choix de sujets, sujet ajusté).</p>
+          <p className="a-muted" style={{ margin: 0 }}>La candidate ne voit jamais les pistes : seulement ce que l’équipe lui envoie depuis la fiche (choix de sujets, sujet ajusté).</p>
           <label className="a-label">
             Orientation des sujets (tous les événements)
             <textarea className="a-textarea" name="topic_focus" maxLength={600} style={{ minHeight: 110 }} defaultValue={v.focus} />
