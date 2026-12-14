@@ -438,7 +438,7 @@ export function coachStalledDigest(recipientName: string, items: StalledItem[], 
 }
 
 export function candidateAssignedEmail(coachName: string, candidateName: string, url: string): Built {
-  return build("Une candidate t'a été confiée", {
+  return build('Une candidate t’a été confiée', {
     heading: 'Une candidate t’a été confiée',
     paragraphs: [`Bonjour ${first(coachName)}, ${candidateName} fait désormais partie des candidates que tu accompagnes. Sa fiche est prête : tu y trouves son parcours, ses messages et la suite à lui proposer.`],
     facts: [['Candidate', candidateName]],

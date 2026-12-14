@@ -103,7 +103,7 @@ test('assignCandidate writes coach_id and emails the person chosen', { skip }, a
   const rows = await assignedMails(c.id);
   assert.equal(rows.length, 1);
   assert.equal(rows[0].to_addr, co.email);
-  assert.equal(rows[0].subject, "Une candidate t'a été confiée");
+  assert.equal(rows[0].subject, 'Une candidate t’a été confiée');
   assert.equal(rows[0].status, 'logged');
   assert.ok((await raw`select body_text from email_log where kind='coach_assigned' and candidate_id=${c.id}`)[0].body_text.includes(`/admin/candidates/${c.id}`));
 });

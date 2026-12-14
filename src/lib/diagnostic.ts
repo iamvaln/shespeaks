@@ -2,7 +2,7 @@
 import { all, get, getSetting, run, tx } from './db.ts';
 import { SCREENS, SELF_CHECKS, TRANSMISSION_CODES, asksTransmission, flowFor, profileColumns, resumeScreen, validateScreen, visibleQuestions, type Answers, type Branch, type FieldErrors, type Locale } from './questions.ts';
 import {
-  eventLabelFor, createCandidate, deleteAnswers, getAnswers, getCandidate, getCoach, getFormRefs, getRefs, getSubject, getTracks, setAnswers,
+  eventLabelFor, createCandidate, deleteAnswers, getAnswers, getCandidate, getFormRefs, getRefs, getSubject, getTracks, setAnswers,
   setStatus, touchCandidate, type Candidate,
 } from './data.ts';
 import { assembleAbstract } from './abstract.ts';
