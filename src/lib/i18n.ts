@@ -384,7 +384,7 @@ const fr = {
         'Nous ne vendons aucune donnée et ne faisons pas de publicité.',
       ] },
       { h: 'Qui y a accès, et où vont les données', p: [
-        'L’équipe SheSpeaks (les coachs) voit ton dossier.',
+        'L’équipe SheSpeaks voit ton dossier : les admins, et la personne de l’équipe qui t’accompagne.',
         'Le site et ses données sont hébergés sur un serveur en Allemagne ; les sauvegardes sont gardées chez Cloudflare (R2).',
         'Les emails partent par le service Resend, aux États-Unis.',
         'Quand l’équipe SheSpeaks demande des idées de sujets ou de l’aide pour améliorer ton sujet, une partie de tes réponses et ton sujet (titre, résumé, idées clés), avec les notes de l’équipe, sont envoyés à un prestataire technique aux États-Unis (Anthropic ou OpenAI). Nous n’envoyons pas ton nom, ton numéro ni ton email ; les adresses email et les numéros écrits dans une réponse sont masqués.',
@@ -793,7 +793,7 @@ const en: Dict = {
         'We sell no data and run no advertising.',
       ] },
       { h: 'Who has access, and where the data goes', p: [
-        'The SheSpeaks team (the coaches) sees your file.',
+        'The SheSpeaks team sees your file: the admins, and the team member who supports you.',
         'The site and its data are hosted on a server in Germany; backups are kept with Cloudflare (R2).',
         'Emails are sent through the Resend service, in the United States.',
         'When the SheSpeaks team asks for topic ideas or for help improving your topic, part of your answers and your topic (title, summary, key ideas), together with the team’s notes, are sent to a technical provider in the United States (Anthropic or OpenAI). We don’t send your name, your number or your email; email addresses and phone numbers typed in an answer are masked.',
