@@ -92,10 +92,11 @@ test('talksToPublish lists saved unpublished talks, oldest first', { skip }, asy
   await raw`insert into talks (candidate_id, event_id, published, updated_at) values (${ids.d1}, ${ev}, 0, '2026-12-02')`;
   await raw`insert into talks (candidate_id, event_id, published, updated_at) values (${ids.c1}, ${ev}, 0, '2026-12-01')`;
   await raw`insert into talks (candidate_id, event_id, published, updated_at) values (${ids.c2}, ${ev}, 1, '2026-11-30')`;
+  await raw`insert into talks (candidate_id, event_id, published, updated_at) values (${ids.c1}, ${ev2}, 0, '2026-12-03')`;
   const list = await A.talksToPublish();
-  assert.deepEqual(list.map((t) => t.candidate_id), [ids.c1, ids.d1]);
+  assert.deepEqual(list.map((t) => t.candidate_id), [ids.c1, ids.d1, ids.c1]);
+  assert.deepEqual(list.map((t) => t.event_id), [ev, ev, ev2]);
   assert.equal(list[0].name, 'Cand C1');
   assert.equal(list[0].coach_name, 'Coach C');
   assert.ok(list[0].updated_at);
-  void ev2;
 });

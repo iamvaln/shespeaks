@@ -129,12 +129,12 @@ export async function countUnassigned(): Promise<number> {
   return r?.n ?? 0;
 }
 
-export interface TalkToPublish { candidate_id: number; name: string; coach_name: string | null; updated_at: string }
+export interface TalkToPublish { candidate_id: number; event_id: number; name: string; coach_name: string | null; updated_at: string }
 
 /** « Talks à publier »: talks saved in « Sur le site » and not published yet, the oldest first. */
 export async function talksToPublish(): Promise<TalkToPublish[]> {
   return all<TalkToPublish>(
-    `SELECT t.candidate_id, c.name, co.name AS coach_name, t.updated_at
+    `SELECT t.candidate_id, t.event_id, c.name, co.name AS coach_name, t.updated_at
      FROM talks t JOIN candidates c ON c.id=t.candidate_id LEFT JOIN coaches co ON co.id=c.coach_id
      WHERE t.published = 0 ORDER BY t.updated_at, t.id`);
 }
