@@ -1,5 +1,5 @@
 // The test that guards (spec « Le test qui garde »): every team entry point asks authz.ts before it touches any data. Deny by default:
-// every 'use server' file and every route of src/app, and every page, layout, template and default of src/app/admin, is read, except a
+// every 'use server' file of src, every route of src/app, and every page, layout, template and default of src/app/admin, is read, except a
 // short list of named exceptions (EXEMPT); every export must be a form the reading follows. Source analysis: the first `await` of each
 // entry point (reading `params` / `searchParams` aside) must be the check, opening a statement of the body itself, or a call to a
 // function of the same file that is itself guarded.
@@ -167,6 +167,8 @@ const EXPORT_FORMS: Record<Kind, RegExp[]> = {
   page: [/^export\s+default\s+async\s+function\s+\w+\s*\(/, /^export\s+const\s+(?:dynamic|metadata|maxDuration)\s*=/],
 };
 const TYPE_EXPORT = /^export\s+(?:type|interface)\b/;
+/** A line that goes on with the expression of the line before (no automatic semicolon in between, or a value that is not plain). */
+const CONTINUES = /^(?:[,+\-*/%&|^?:.=<>!~([`]|(?:in|instanceof|as|satisfies)\b)/;
 /**
  * Allowlist: every `export` of the code must be one of the forms of its kind, at the start of a line. A config constant holds one
  * plain value: no second declarator (`export const dynamic = 'x', POST = …`), no function.
@@ -184,13 +186,15 @@ function badExports(src: string, kind: Kind): string[] {
     const form = lineStart ? EXPORT_FORMS[kind].find((re) => re.test(rest)) : undefined;
     if (!form) { bad.push(`${show} (export form not read)`); continue; }
     if (/^export\s+const/.test(rest)) {
-      // the value, up to the end of the statement: a ; or a line break outside any bracket
+      // the value, up to the end of the statement: a ; outside any bracket, or a line break outside any bracket when the next line
+      // does not go on with the expression (a leading comma, an operator, a bracket, `as`…)
       let i = rest.indexOf('=') + 1;
       let d = 0;
       let value = '';
       for (; i < rest.length; i++) {
         const c = rest[i];
-        if (d === 0 && (c === ';' || c === '\n') && value.trim()) break;
+        if (d === 0 && c === ';' && value.trim()) break;
+        if (d === 0 && c === '\n' && value.trim() && !CONTINUES.test(rest.slice(i).trimStart())) break;
         d += '{(['.includes(c) ? 1 : '})]'.includes(c) ? -1 : 0;
         if (d === 0 && c === ',') { value = '\0'; break; }
         value += c;
@@ -206,7 +210,12 @@ const isUseServerFile = (src: string) => /^['"]use server['"]/.test(src.replace(
 
 const ACTIONS: Rule = { guards: ['gate', 'gateCandidate'], nullable: ['gate', 'gateCandidate'], entry: (f) => f.exported };
 const ADMIN_ACTIONS_PATH = 'src/app/admin/actions.ts';
-const OPEN_ACTIONS = ['loginAction', 'verifyCodeAction', 'logoutAction']; // sign-in, code and sign-out: open without a session, in that file only
+const CANDIDATE_ACTIONS_PATH = 'src/app/actions.ts';
+/** The actions open by design, by file and by name: each name is open in its own file only, and must exist there. */
+const OPEN_ACTIONS: Record<string, string[]> = {
+  [ADMIN_ACTIONS_PATH]: ['loginAction', 'verifyCodeAction', 'logoutAction'], // sign-in, code and sign-out: open without a session
+  [CANDIDATE_ACTIONS_PATH]: ['setLocaleAction'], // the language cookie, and her own row through her session (getCandidateFromSession)
+};
 const PAGES: Rule = { guards: ['pageGate', 'pageGateCandidate'], entry: (f) => f.exported };
 const PANEL_LAYOUT: Rule = { guards: ['currentMember'], nullable: ['currentMember'], entry: (f) => f.exported }; // the frame: any member, the pages gate themselves
 const ROUTES: Rule = { guards: ['currentMember', 'getCandidateFromSession'], entry: (f) => f.exported && METHODS.includes(f.name), authorise: true };
@@ -214,7 +223,6 @@ const ROUTES: Rule = { guards: ['currentMember', 'getCandidateFromSession'], ent
 const PANEL_LAYOUT_PATH = 'src/app/admin/(panel)/layout.tsx';
 /** The entry points open by design. Short, by name; each must exist, so the list cannot go stale. */
 const EXEMPT: Record<string, string> = {
-  'src/app/actions.ts': 'candidate side: the language cookie, and her own row through her session (getCandidateFromSession)',
   'src/app/admin/layout.tsx': 'root of the admin: metadata and a wrapper, no data',
   'src/app/admin/login/page.tsx': 'the sign-in page',
   'src/app/admin/verify/route.ts': 'old sign-in links: a redirect, nothing read',
@@ -236,17 +244,17 @@ const EXEMPT: Record<string, string> = {
   'src/app/reprendre/[token]/route.ts': 'old personal links: a redirect',
 };
 
-const ROUTE_FILE = /(?:^|\/)route\.(?:ts|tsx|js|mjs)$/;
-const ADMIN_PAGE_FILE = /(?:^|\/)(?:page|layout|template|default)\.(?:tsx|ts|jsx|js)$/;
+const ROUTE_FILE = /(?:^|\/)route\.(?:[cm]?[jt]s|[jt]sx)$/; // every extension walk() keeps
+const ADMIN_PAGE_FILE = /(?:^|\/)(?:page|layout|template|default)\.(?:[cm]?[jt]s|[jt]sx)$/;
 
 /**
- * What is wrong with one file of src/app, by its path. Deny by default: every 'use server' file of src/app, every route, and every
+ * What is wrong with one file of src, by its path. Deny by default: every 'use server' file of src, every route of src/app, and every
  * page, layout, template and default of src/app/admin is read; only EXEMPT escapes.
  */
 function offences(path: string, src: string): string[] {
   if (EXEMPT[path]) return [];
   if (isUseServerFile(src)) {
-    return [...unguarded(src, { ...ACTIONS, exempt: path === ADMIN_ACTIONS_PATH ? OPEN_ACTIONS : [] }), ...badExports(src, 'actions')];
+    return [...unguarded(src, { ...ACTIONS, exempt: OPEN_ACTIONS[path] ?? [] }), ...badExports(src, 'actions')];
   }
   if (ROUTE_FILE.test(path)) {
     const read = functionsOf(src).some(ROUTES.entry) ? [] : ['no exported async handler read'];
@@ -260,21 +268,27 @@ function offences(path: string, src: string): string[] {
 }
 
 const rel = (f: string) => f.split('\\').join('/');
-const appFiles = walk('src/app').map(rel);
+const srcFiles = walk('src').map(rel);
+const appFiles = srcFiles.filter((f) => f.startsWith('src/app/'));
 const adminFiles = appFiles.filter((f) => f.startsWith('src/app/admin/'));
 const routes = appFiles.filter((f) => ROUTE_FILE.test(f));
 
 test('the exceptions exist and are few', () => {
   for (const p of Object.keys(EXEMPT)) assert.ok(existsSync(p), `${p}: listed as an exception but missing`);
-  assert.ok(Object.keys(EXEMPT).length <= 20, 'the list of exceptions stays short');
+  assert.ok(Object.keys(EXEMPT).length <= 19, 'the list of exceptions stays short');
+  for (const [p, names] of Object.entries(OPEN_ACTIONS)) {
+    const exported = functionsOf(readFileSync(p, 'utf8')).filter((f) => f.exported).map((f) => f.name);
+    for (const n of names) assert.ok(exported.includes(n), `${p}: open action ${n} is missing`);
+  }
 });
 
 test('every server action starts with the permission check', () => {
-  const files = appFiles.filter((f) => isUseServerFile(readFileSync(f, 'utf8')));
-  assert.ok(files.includes(ADMIN_ACTIONS_PATH), 'the admin actions file is found');
+  // every 'use server' file of src (not only src/app: a server action can live in any module)
+  const files = srcFiles.filter((f) => isUseServerFile(readFileSync(f, 'utf8')));
+  assert.ok(files.includes(ADMIN_ACTIONS_PATH) && files.includes(CANDIDATE_ACTIONS_PATH), 'the actions files are found');
   for (const f of files) assert.deepEqual(offences(f, readFileSync(f, 'utf8')), [], f);
-  // no inline server action anywhere else in the app: it would escape the reading
-  const inline = appFiles.filter((f) => !files.includes(f) && /['"]use server['"]/.test(readFileSync(f, 'utf8')));
+  // no other 'use server' anywhere in src (an inline server action would escape the reading)
+  const inline = srcFiles.filter((f) => !files.includes(f) && /['"]use server['"]/.test(readFileSync(f, 'utf8')));
   assert.deepEqual(inline, [], 'files with an inline server action');
   // the two helpers are recognised as checks because they start with gate / gateCandidate and stop on null at once
   const fns = functionsOf(readFileSync(ADMIN_ACTIONS_PATH, 'utf8'));
@@ -383,8 +397,14 @@ const k = 1; export async function inlineAction() { await run('DELETE FROM candi
   const open = "'use server';\nexport async function loginAction() { await run('DELETE FROM candidates'); }\n";
   assert.deepEqual(offences(ADMIN_ACTIONS_PATH, open), []);
   assert.deepEqual(offences('src/app/admin/other-actions.ts', open), ['loginAction']);
-  // a 'use server' file anywhere in the app is read, not only in the admin
+  // a 'use server' file anywhere is read, not only in the admin
   assert.deepEqual(offences('src/app/(public)/equipe/actions.ts', open), ['loginAction']);
+  assert.deepEqual(offences('src/lib/team-actions.ts', open), ['loginAction']);
+  // the candidate's actions file: setLocaleAction is open there, any other action is read
+  const candidate = readFileSync(CANDIDATE_ACTIONS_PATH, 'utf8');
+  assert.deepEqual(offences(CANDIDATE_ACTIONS_PATH, candidate), []);
+  assert.deepEqual(offences(CANDIDATE_ACTIONS_PATH, `${candidate}\nexport async function exportAction() { return all('SELECT * FROM candidates'); }\n`), ['exportAction']);
+  assert.deepEqual(offences(ADMIN_ACTIONS_PATH, "'use server';\nexport async function setLocaleAction() { await run('DELETE FROM candidates'); }\n"), ['setLocaleAction']);
 });
 
 test('the analysis reports pages and layouts that skip the check', () => {
@@ -399,7 +419,7 @@ export default async function Fiche({ params }: { params: Promise<{ id: string }
   const good = page.replace('const c = await getCandidate(Number(id));\n', '');
   assert.deepEqual(offences('src/app/admin/(panel)/candidates/[id]/page.tsx', good), []);
   // a page outside (panel), a template or a .js page are read too
-  for (const p of ['src/app/admin/export/page.tsx', 'src/app/admin/(panel)/template.tsx', 'src/app/admin/(panel)/export/page.js']) assert.deepEqual(offences(p, page), ['Fiche'], p);
+  for (const p of ['src/app/admin/export/page.tsx', 'src/app/admin/(panel)/template.tsx', 'src/app/admin/(panel)/export/page.js', 'src/app/admin/(panel)/export/page.jsx', 'src/app/admin/(panel)/default.mjs']) assert.deepEqual(offences(p, page), ['Fiche'], p);
   // the gate under a condition does not count
   const iffy = "export default async function P({ searchParams }: { searchParams: Promise<{ x?: string }> }) {\n  const s = await searchParams;\n  if (s.x) await pageGate('emails.view');\n  return all('SELECT * FROM email_log');\n}";
   assert.deepEqual(offences('src/app/admin/(panel)/emails/page.tsx', iffy), ['P']);
@@ -418,11 +438,16 @@ export default async function Fiche({ params }: { params: Promise<{ id: string }
 test('the analysis reports routes that skip the check, in any directory, in any export form', () => {
   const leak = "export async function GET() {\n  return Response.json(await all('SELECT * FROM candidates'));\n}";
   assert.deepEqual(offences('src/app/api/equipe/export/route.ts', leak), ['GET']);
-  assert.deepEqual(offences('src/app/api/equipe/export/route.js', leak), ['GET']);
+  for (const ext of ['js', 'jsx', 'mjs', 'cjs', 'tsx', 'mts', 'cts']) assert.deepEqual(offences(`src/app/api/equipe/export/route.${ext}`, leak), ['GET'], ext);
   const signedIn = "export const dynamic = 'force-dynamic';\nexport async function GET() {\n  const m = await currentMember();\n  if (!m) return new Response(null, { status: 404 });\n  return Response.json(await all('SELECT * FROM candidates'));\n}";
   assert.deepEqual(offences('src/app/api/equipe/export/route.ts', signedIn), ['GET (signed in, but no can / canCandidate)']);
   const allowed = signedIn.replace('if (!m)', "if (!m || !can(m, 'emails.view'))");
   assert.deepEqual(offences('src/app/api/equipe/export/route.ts', allowed), []);
+  // a config constant without its semicolon ends at its line; a next line that goes on with it is read as part of the value
+  assert.deepEqual(offences('src/app/api/equipe/export/route.ts', allowed.replace("'force-dynamic';", "'force-dynamic'")), []);
+  for (const tail of ["\n  , POST = async () => Response.json(await all('SELECT * FROM candidates'))", "\n  || (() => all('SELECT * FROM candidates'))", '\n  , PUT = handler']) {
+    assert.deepEqual(offences('src/app/api/equipe/export/route.ts', allowed.replace("'force-dynamic';", `'force-dynamic'${tail};`)), ['export const dynamic (a config export holds one plain value)'], tail);
+  }
   const route = `export async function GET(_req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
   const id = Number((await ctx.params).id);
   const photo = await get('SELECT * FROM photos WHERE id=?', id);
