@@ -5,6 +5,9 @@ import { revalidatePath } from 'next/cache';
 import { inviteCoach, requestLogin, requireCoach, signInCoach } from '@/lib/auth';
 import { closeCoachSession, openCoachSession } from '@/lib/session-cookies';
 import { revokeCoachSessions } from '@/lib/sessions';
+import { can, gateCandidate, type Member } from '@/lib/authz';
+import { assignCandidate } from '@/lib/assign';
+import type { Permission } from '@/lib/permissions';
 import { all, get, insert, run, setSetting, STATUSES, tx, type SettingKey } from '@/lib/db';
 import { changeCandidateEmail, getCandidate, getRefs, getTracks, markUpdated, setStatus, type Candidate, type Coach } from '@/lib/data';
 import { healStuck, regenerateTracks } from '@/lib/diagnostic';
@@ -23,7 +26,7 @@ import { exchangeLock, LOCK_MESSAGE, markHandled, mayChooseTrack, tracksWriteRef
 import { pitchToSave } from '@/lib/journey';
 import { postMessage } from '@/lib/messages';
 import { isoOrNull } from '@/lib/dates';
-import { saveTalk } from '@/lib/talks';
+import { saveTalk, talkForFiche } from '@/lib/talks';
 import { deleteTalkPhoto, filesOfCandidate, moveTalkPhoto } from '@/lib/talk-photos';
 import { createArticle, deleteArticle, getArticle, saveArticle, setPublished, type ArticleFields } from '@/lib/articles';
 import { articlePhotos, deleteArticlePhoto, setCaptions, setCover } from '@/lib/article-photos';
@@ -82,37 +85,58 @@ const TABS = ['reponses', 'pistes', 'notes', 'photos', 'plan', 'site'];
 const cpath = (id: number, tab = '') => `/admin/candidates/${id}${TABS.includes(tab) ? `?tab=${tab}` : ''}`;
 
 /**
+ * The first step of every action on one candidate, before anything is read or written: the member may do this, on this candidate.
+ * No session → the login page; a missing permission, a candidate out of her reach, unknown or an invalid id → the list, « Candidate
+ * introuvable », alike.
+ */
+async function onCandidate(p: Permission, id: number): Promise<Member> {
+  const m = await gateCandidate(p, id);
+  if (!m) return back('/admin/candidates', 'Candidate introuvable', true);
+  return m;
+}
+
+/**
  * The « Suivi » card: status, coach and next follow-up date. Only what the coach changed since the page was loaded (the was_* fields)
  * is saved, so a page left open never overwrites what a colleague did meanwhile; a refused status does not block the rest.
  */
 export async function followUpAction(f: FormData) {
-  const coach = await requireCoach();
   const id = num(f, 'id');
+  const m = await onCandidate('candidates.follow', id);
   const tab = str(f, 'tab');
   const status = str(f, 'status');
   const coachId = str(f, 'coach_id');
   const date = str(f, 'next_point_date');
   if (!STATUSES.some((s) => s.id === status)) return back(cpath(id, tab), 'Statut inconnu', true);
   if (badDate(date || null)) return back(cpath(id, tab), 'Date non valide : choisis-la dans le calendrier (ou écris-la sous la forme 2026-11-15)', true);
-  const changed = { status: status !== str(f, 'was_status'), coach: coachId !== str(f, 'was_coach'), date: date !== str(f, 'was_date') };
+  // the coach is changed only by someone who may assign: a coach_id sent by anyone else is ignored, as if untouched
+  const changed = {
+    status: status !== str(f, 'was_status'),
+    coach: can(m, 'candidates.assign') && coachId !== str(f, 'was_coach'),
+    date: date !== str(f, 'was_date'),
+  };
   if (!changed.status && !changed.coach && !changed.date) return back(cpath(id, tab), 'Rien n’a changé');
-  let refused = '';
+  const refused: string[] = [];
+  let saved = false;
   if (changed.status) {
     const why = await statusRefusal(id, status); // against the status in the database: a page left open may be behind
-    if (why) refused = `Le statut n’a pas changé : ${why}`;
-    else await setStatus(id, status, coach.name);
+    if (why) refused.push(`Le statut n’a pas changé : ${why}`);
+    else { await setStatus(id, status, m.name); saved = true; }
   }
-  if (changed.coach) await run('UPDATE candidates SET coach_id=? WHERE id=?', coachId ? num(f, 'coach_id') : null, id);
-  if (changed.date) await run('UPDATE candidates SET next_point_date=? WHERE id=?', date || null, id);
+  if (changed.coach) {
+    const r = await assignCandidate(m, id, coachId ? num(f, 'coach_id') : null); // only an active person with the coach role
+    if (r.ok) saved = true;
+    else refused.push(r.msg);
+  }
+  if (changed.date) { await run('UPDATE candidates SET next_point_date=? WHERE id=?', date || null, id); saved = true; }
   revalidatePath('/admin', 'layout'); // the menu counts the interests to process
-  if (refused) return back(cpath(id, tab), changed.coach || changed.date ? `${refused} Le reste est enregistré.` : refused, true);
+  if (refused.length) return back(cpath(id, tab), saved ? `${refused.join(' ')} Le reste est enregistré.` : refused.join(' '), true);
   return back(cpath(id, tab), 'Suivi enregistré');
 }
 
 /** « Corriger son email »: the new address has to be verified again (she asks for a code on /acces). */
 export async function changeCandidateEmailAction(f: FormData) {
-  await requireCoach();
   const id = num(f, 'id');
+  await onCandidate('candidates.change_email', id);
   const tab = str(f, 'tab');
   const r = await changeCandidateEmail(id, str(f, 'email'));
   if (!r.ok) return back(cpath(id, tab), r.msg, true);
@@ -122,21 +146,21 @@ export async function changeCandidateEmailAction(f: FormData) {
 }
 
 export async function addNoteAction(f: FormData) {
-  const coach = await requireCoach();
   const id = num(f, 'id');
+  const m = await onCandidate('candidates.follow', id);
   const text = str(f, 'text');
   const next = str(f, 'next_point_date') || null;
   if (badDate(next)) return back(cpath(id, 'notes'), 'Date non valide : choisis-la dans le calendrier (ou écris-la sous la forme 2026-11-15)', true);
   if (!text && !next) return back(cpath(id, 'notes'), 'Écris une note ou fixe une date', true);
-  await run('INSERT INTO notes (candidate_id,coach_id,text,next_point_date) VALUES (?,?,?,?)', id, coach.id, text || '(prochain point fixé)', next);
+  await run('INSERT INTO notes (candidate_id,coach_id,text,next_point_date) VALUES (?,?,?,?)', id, m.id, text || '(prochain point fixé)', next);
   if (next) await run('UPDATE candidates SET next_point_date=? WHERE id=?', next, id);
   await markUpdated(id);
   return back(cpath(id, 'notes'), 'Note ajoutée');
 }
 
 export async function saveSubjectAction(f: FormData) {
-  await requireCoach();
   const id = num(f, 'id');
+  await onCandidate('candidates.subject', id);
   const locked = await lockedReply(f, id);
   if (locked) return locked;
   await run(
@@ -162,29 +186,29 @@ const AI_MESSAGE: Record<string, string> = {
 
 /** « Suggérer avec l'IA » on a fiche: titles written by the model, added to the tracks for the coach to read. */
 export async function suggestTracksAction(f: FormData) {
-  const coach = await requireCoach();
   const id = num(f, 'cid');
+  const m = await onCandidate('candidates.subject', id);
   const refusal = await tracksWriteRefusal(id); // waiting for her, subject approved, submitted, or she chose among the tracks sent
   if (refusal) return reply(f, cpath(id), refusal, true);
   const provider: AiProvider = str(f, 'provider') === 'openai' ? 'openai' : 'claude';
   const name = provider === 'openai' ? 'OpenAI' : 'Claude';
   // « Précisions pour l'IA »: kept on the fiche (every next request reuses them), saved before the call so a failure keeps them too
   if (f.has('ai_brief')) await run('UPDATE candidates SET ai_brief=? WHERE id=?', str(f, 'ai_brief').slice(0, 800) || null, id);
-  const r = await suggestTracksFor(id, coach.id, undefined, provider);
+  const r = await suggestTracksFor(id, m.id, undefined, provider);
   if (!r.ok) return reply(f, cpath(id), `${name} : ${AI_MESSAGE[r.reason] ?? AI_MESSAGE.failed}`, true);
   return reply(f, cpath(id), `${r.added} nouvelle${r.added > 1 ? 's' : ''} suggestion${r.added > 1 ? 's' : ''} de ${name} (ses précédentes non retenues sont remplacées) : à relire avant d’en retenir`);
 }
 
 /** « Améliorer avec Claude / OpenAI » in « Sujet retenu »: three titles, an abstract and how to approach the talk, for the coach to read. */
 export async function improveSubjectAction(f: FormData) {
-  const coach = await requireCoach();
   const id = num(f, 'cid');
+  const m = await onCandidate('candidates.subject', id);
   const locked = await lockedReply(f, id);
   if (locked) return locked;
   const provider: AiProvider = str(f, 'provider') === 'openai' ? 'openai' : 'claude';
   const name = provider === 'openai' ? 'OpenAI' : 'Claude';
   if (f.has('ai_brief')) await run('UPDATE candidates SET ai_brief=? WHERE id=?', str(f, 'ai_brief').slice(0, 800) || null, id);
-  const r = await improveSubjectFor(id, coach.id, provider);
+  const r = await improveSubjectFor(id, m.id, provider);
   if (!r.ok) {
     const why = r.reason === 'not_eligible' ? 'Il faut un formulaire terminé et un sujet de départ (titre ou résumé).' : AI_MESSAGE[r.reason] ?? AI_MESSAGE.failed;
     return reply(f, cpath(id), `${name} : ${why}`, true);
@@ -193,8 +217,8 @@ export async function improveSubjectAction(f: FormData) {
 }
 
 export async function trackAction(f: FormData) {
-  await requireCoach();
   const id = num(f, 'cid');
+  await onCandidate('candidates.subject', id);
   const refusal = await tracksWriteRefusal(id); // waiting for her, subject approved, submitted, or she chose among the tracks sent
   if (refusal) return reply(f, cpath(id), refusal, true);
   const op = str(f, 'op');
@@ -259,21 +283,22 @@ export async function trackAction(f: FormData) {
 }
 
 export async function selectPhotoAction(f: FormData) {
-  await requireCoach();
   const id = num(f, 'id');
+  await onCandidate('candidates.photos', id);
   const photoId = num(f, 'photo_id') || null;
-  await selectPhoto(id, photoId);
+  if (!(await selectPhoto(id, photoId))) return reply(f, cpath(id, 'photos'), 'Photo introuvable', true); // one of hers, or none
   return reply(f, cpath(id, 'photos'), photoId ? 'Photo retenue' : 'Photo non retenue');
 }
 
 export async function remindNowAction(f: FormData) {
-  await requireCoach();
   const id = num(f, 'id');
+  const m = await onCandidate('candidates.message', id);
   const tab = str(f, 'tab');
   const sent = await sendReminderNow(id);
+  const emailsPage = can(m, 'emails.view'); // the page Emails is named only to whoever can open it
   if (sent === 'sent') return back(cpath(id, tab), 'Rappel envoyé par email');
-  if (sent === 'logged') return back(cpath(id, tab), 'Rappel non envoyé : l’envoi d’emails n’est pas configuré, il est seulement enregistré dans la page Emails. Écris-lui sur WhatsApp.', true);
-  if (sent === 'failed') return back(cpath(id, tab), 'Le rappel n’est pas parti : l’envoi a échoué (détail dans la page Emails). Écris-lui sur WhatsApp.', true);
+  if (sent === 'logged') return back(cpath(id, tab), `Rappel non envoyé : l’envoi d’emails n’est pas configuré${emailsPage ? ', il est seulement enregistré dans la page Emails' : ''}. Écris-lui sur WhatsApp.`, true);
+  if (sent === 'failed') return back(cpath(id, tab), `Le rappel n’est pas parti : l’envoi a échoué${emailsPage ? ' (détail dans la page Emails)' : ''}. Écris-lui sur WhatsApp.`, true);
   if (sent === 'today') return back(cpath(id, tab), 'Déjà relancée par email aujourd’hui : un seul email par jour. Écris-lui sur WhatsApp si besoin.', true);
   if (sent === 'closed') return back(cpath(id, tab), 'Les candidatures sont closes pour ce dossier : son lien ne mènerait qu’à la page « candidatures closes ». Admets-la d’abord (bouton « Admettre malgré la clôture »), puis renvoie le rappel.', true);
   return back(cpath(id, tab), 'Impossible : pas d’email ou formulaire déjà terminé', true);
@@ -281,10 +306,10 @@ export async function remindNowAction(f: FormData) {
 
 /** Lets a candidate whose form is unfinished go on after the last day to send an interest (or takes that back). */
 export async function admitLateAction(f: FormData) {
-  await requireCoach();
   const id = num(f, 'id');
+  await onCandidate('candidates.admit_late', id);
   const tab = str(f, 'tab');
-  const c = validCid(id) ? await getCandidate(id) : undefined;
+  const c = await getCandidate(id);
   if (!c) return back('/admin/candidates', 'Candidate introuvable', true);
   if (c.completed_at) return back(cpath(id, tab), 'Son formulaire est déjà terminé : rien à admettre.', true);
   const on = str(f, 'on') === '1';
@@ -293,8 +318,8 @@ export async function admitLateAction(f: FormData) {
 }
 
 export async function deleteCandidateAction(f: FormData) {
-  await requireCoach();
   const id = num(f, 'id');
+  await onCandidate('candidates.delete', id);
   if (str(f, 'confirm') !== 'SUPPRIMER') return back(cpath(id), 'Tape SUPPRIMER pour confirmer', true);
   if (await exchangeLock(id)) return back(cpath(id), 'Suppression impossible pendant les échanges : une proposition attend sa réponse, son sujet est approuvé ou sa candidature soumise.', true);
   const files = await filesOfCandidate(id); // candidacy and stage photos: the rows go with her by cascade, the files must be removed here
@@ -432,40 +457,34 @@ export async function recoverStuckAction() {
 // ---- exchanges with the candidate (proposals flow) -------------------------------
 /** An unknown candidate has no fiche to come back to: the banner shows on the list. */
 const fail = (f: FormData, id: number, error: string, tab = ''): Reply => (error === 'Candidate introuvable' ? back('/admin/candidates', error, true) : reply(f, cpath(id, tab), error, true));
-const validCid = (n: number) => Number.isInteger(n) && n >= 1 && n <= 2147483647;
 export async function sendChoiceAction(f: FormData) {
-  const coach = await requireCoach();
   const id = num(f, 'cid');
-  if (!validCid(id)) return back('/admin/candidates', 'Candidate introuvable', true);
-  const r = await sendChoice(id, coach.id);
+  const m = await onCandidate('candidates.subject', id);
+  const r = await sendChoice(id, m.id);
   return r.ok ? reply(f, cpath(id), 'Choix envoyé à la candidate : elle est prévenue par email') : fail(f, id, r.error);
 }
 export async function sendSubjectAction(f: FormData) {
-  const coach = await requireCoach();
   const id = num(f, 'cid');
-  if (!validCid(id)) return back('/admin/candidates', 'Candidate introuvable', true);
-  const r = await sendSubject(id, coach.id);
+  const m = await onCandidate('candidates.subject', id);
+  const r = await sendSubject(id, m.id);
   return r.ok ? reply(f, cpath(id), 'Sujet envoyé à la candidate pour validation : elle est prévenue par email') : fail(f, id, r.error);
 }
 export async function requestPhotoAction(f: FormData) {
-  const coach = await requireCoach();
   const id = num(f, 'cid');
-  if (!validCid(id)) return back('/admin/candidates', 'Candidate introuvable', true);
-  const r = await requestPhoto(id, coach.id, str(f, 'comment'));
+  const m = await onCandidate('candidates.photos', id);
+  const r = await requestPhoto(id, m.id, str(f, 'comment'));
   return r.ok ? reply(f, cpath(id, 'photos'), 'Nouvelle photo demandée à la candidate') : fail(f, id, r.error, 'photos');
 }
 export async function validatePhotoAction(f: FormData) {
-  await requireCoach();
   const id = num(f, 'cid');
-  if (!validCid(id)) return back('/admin/candidates', 'Candidate introuvable', true);
+  await onCandidate('candidates.photos', id);
   const r = await validatePhoto(id, num(f, 'photo_id'));
   return r.ok ? reply(f, cpath(id, 'photos'), 'Photo validée') : fail(f, id, r.error, 'photos');
 }
 export async function reopenExchangesAction(f: FormData) {
-  const coach = await requireCoach();
   const id = num(f, 'cid');
-  if (!validCid(id)) return back('/admin/candidates', 'Candidate introuvable', true);
-  const r = await reopenExchanges(id, coach.name);
+  const m = await onCandidate('candidates.subject', id);
+  const r = await reopenExchanges(id, m.name);
   return r.ok ? reply(f, cpath(id), 'Échanges rouverts : tu peux de nouveau lui envoyer une proposition') : reply(f, cpath(id), r.error, true);
 }
 /** The same reopening from a plain form (the tracks tab): the page reloads on the fiche with the confirmation, where the tracks are editable again. */
@@ -473,20 +492,18 @@ export async function reopenExchangesRedirectAction(f: FormData): Promise<void> 
   await reopenExchangesAction(f); // no `_inline` field: it answers with a redirect
 }
 export async function markHandledAction(f: FormData) {
-  await requireCoach();
   const id = num(f, 'cid');
-  if (!validCid(id)) return back('/admin/candidates', 'Candidate introuvable', true);
+  await onCandidate('candidates.message', id);
   await markHandled(id);
   return reply(f, cpath(id), 'Réponse marquée comme traitée');
 }
 
 /** The coach writes to the candidate: under one exchange (`proposal_id`) or on its own. She is emailed; her messages are then handled. */
 export async function messageAction(f: FormData) {
-  const coach = await requireCoach();
   const id = num(f, 'cid');
-  if (!validCid(id)) return back('/admin/candidates', 'Candidate introuvable', true);
+  const m = await onCandidate('candidates.message', id);
   const raw = str(f, 'proposal_id');
-  const r = await postMessage({ candidateId: id, author: 'coach', coachId: coach.id, proposalId: raw ? Number(raw) : null, body: String(f.get('body') ?? '') });
+  const r = await postMessage({ candidateId: id, author: 'coach', coachId: m.id, proposalId: raw ? Number(raw) : null, body: String(f.get('body') ?? '') });
   return r.ok ? reply(f, cpath(id), 'Message envoyé : elle est prévenue par email') : r.error === 'Candidate introuvable' ? back('/admin/candidates', r.error, true) : reply(f, cpath(id), r.error, true);
 }
 
@@ -494,24 +511,30 @@ export async function messageAction(f: FormData) {
 /** The public pages read the database on every visit; the fiche is refreshed by reply(). */
 const refreshPublic = () => { revalidatePath('/'); revalidatePath('/talks', 'layout'); revalidatePath('/articles', 'layout'); };
 
+/** The texts need talks.prepare; « publié » and « sur l'accueil » come from the form only with talks.publish, else they stay as saved. */
 export async function saveTalkAction(f: FormData) {
-  await requireCoach();
   const id = num(f, 'id');
+  const m = await onCandidate('talks.prepare', id);
+  let flags = { published: f.get('published') === '1', on_home: f.get('on_home') === '1' };
+  if (!can(m, 'talks.publish')) {
+    const { talk } = await talkForFiche(id); // the row saveTalk writes to: none yet means not published
+    flags = { published: talk?.published === 1, on_home: talk?.on_home === 1 };
+  }
   const r = await saveTalk(id, {
-    published: f.get('published') === '1', public_name: oneLine(str(f, 'public_name')),
+    published: flags.published, public_name: oneLine(str(f, 'public_name')),
     tagline_fr: oneLine(str(f, 'tagline_fr')), tagline_en: oneLine(str(f, 'tagline_en')),
     summary_fr: str(f, 'summary_fr'), summary_en: str(f, 'summary_en'), testimonial_fr: str(f, 'testimonial_fr'), testimonial_en: str(f, 'testimonial_en'),
     quote_fr: oneLine(str(f, 'quote_fr')), quote_en: oneLine(str(f, 'quote_en')),
-    on_home: f.get('on_home') === '1',
+    on_home: flags.on_home,
   });
   if (!r.ok) return reply(f, cpath(id, 'site'), r.msg, true);
   refreshPublic();
-  return reply(f, cpath(id, 'site'), f.get('published') === '1' ? 'Enregistré : son talk est sur le site' : 'Enregistré (pas publié)');
+  return reply(f, cpath(id, 'site'), flags.published ? 'Enregistré : son talk est sur le site' : 'Enregistré (pas publié)');
 }
 
 export async function talkPhotoAction(f: FormData) {
-  await requireCoach();
   const id = num(f, 'id');
+  await onCandidate('talks.prepare', id);
   const talkId = num(f, 'talk_id');
   const photoId = num(f, 'photo_id');
   if (!(await get('SELECT 1 FROM talks WHERE id = ? AND candidate_id = ?', talkId, id))) return reply(f, cpath(id, 'site'), 'Talk introuvable', true);
