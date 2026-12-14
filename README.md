@@ -111,9 +111,10 @@ and stops on null at once; every admin page with `pageGate` / `pageGateCandidate
 stop on null); every team API route with `currentMember` and then `can` / `canCandidate` (or the candidate's own session, for her
 photos). Lists and counts are filtered with `scopeOf`. Refusal by default, and never « forbidden »: a page out of reach is a 404, an
 action answers « Candidate introuvable » or « Introuvable », an API route 404, exactly as for something that does not exist. Hiding a
-button is never the check. `tests/authz-guard.test.ts` reads every route of `src/app` and every page, layout, route and `'use server'`
-file of `src/app/admin`, deny by default (a short named list of exceptions: sign-in, candidate routes, cron, health, old links). It
-fails when one reaches data before the check, exports a handler in a form it cannot read, or when a permission is unused or unknown.
+button is never the check. `tests/authz-guard.test.ts` reads every route and `'use server'` file of `src/app` and every page, layout,
+template and default of `src/app/admin`, deny by default (a short named list of exceptions: sign-in, candidate routes and actions,
+cron, health, old links). It fails when one reaches data before the check, exports anything in a form it does not read, or when a
+permission is unused or unknown.
 The smoke test signs in a coach-only member and checks the admin pages and someone else's candidate answer 404.
 
 ## Coach login: rate limits

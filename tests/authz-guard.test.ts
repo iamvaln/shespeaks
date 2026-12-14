@@ -1,7 +1,8 @@
 // The test that guards (spec « Le test qui garde »): every team entry point asks authz.ts before it touches any data. Deny by default:
-// every route.ts of src/app and every page, layout, route and 'use server' file of src/app/admin is read, except a short list of
-// named exceptions (EXEMPT). Source analysis: the first `await` of each entry point (reading `params` / `searchParams` aside) must be
-// the check, as a statement of the body itself, or a function of the same file that is itself guarded.
+// every 'use server' file and every route of src/app, and every page, layout, template and default of src/app/admin, is read, except a
+// short list of named exceptions (EXEMPT); every export must be a form the reading follows. Source analysis: the first `await` of each
+// entry point (reading `params` / `searchParams` aside) must be the check, opening a statement of the body itself, or a call to a
+// function of the same file that is itself guarded.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
@@ -11,7 +12,7 @@ import { PERMISSIONS } from '../src/lib/permissions.ts';
 const walk = (d: string): string[] =>
   readdirSync(d).flatMap((n) => {
     const p = join(d, n);
-    return statSync(p).isDirectory() ? walk(p) : /\.tsx?$/.test(n) ? [p] : [];
+    return statSync(p).isDirectory() ? walk(p) : /\.(?:[cm]?[jt]s|[jt]sx)$/.test(n) ? [p] : [];
   });
 
 // ---- a small lexer: comments, string contents and regex literals become spaces (same length), so braces and `await` are code -----
@@ -93,19 +94,29 @@ function functionsOf(src: string): Fn[] {
   return fns;
 }
 
-type Await = { what: string; top: boolean };
-/** What each `await` of a body waits on (« gate( », « params », « Promise.all( »…), in order, and whether it is a statement of the body itself (not inside a block, a call or a bracket). */
+type Await = { what: string; top: boolean; lead: string };
+/**
+ * What each `await` of a body waits on (« gate( », « params », « Promise.all( »…), in order; whether it sits in the body itself (not
+ * inside a block, a call or a bracket); and `lead`, what comes before it in its statement (since the last `;` or `}` of the body).
+ */
 function awaitsOf(body: string): Await[] {
   const out: Await[] = [];
   let depth = 0;
   let last = 0;
+  let start = 0; // where the current statement of the body began
   for (const m of body.matchAll(/\bawait\s+\(*\s*([\w$.]+)\s*(\(?)/g)) {
-    for (; last < m.index; last++) depth += '{(['.includes(body[last]) ? 1 : '})]'.includes(body[last]) ? -1 : 0;
-    out.push({ what: m[1] + m[2], top: depth === 0 });
+    for (; last < m.index; last++) {
+      const c = body[last];
+      depth += '{(['.includes(c) ? 1 : '})]'.includes(c) ? -1 : 0;
+      if (depth === 0 && (c === ';' || c === '}')) start = last + 1;
+    }
+    out.push({ what: m[1] + m[2], top: depth === 0, lead: body.slice(start, m.index).trim() });
   }
   return out;
 }
 const isParams = (a: string) => /^(?:\w+\.)?(?:params|searchParams)$/.test(a);
+/** The guard opens its statement: `await g(…)` or `const x = await g(…)`, never under a condition (`if (…) await`, `x && await`…). */
+const startsStatement = (a: Await) => a.lead === '' || /^(?:const|let)\s+\w+\s*=$/.test(a.lead);
 /** A guard that answers null (gate, gateCandidate, currentMember): its result is kept and the very next statement stops on null. */
 const checksNull = (body: string, callee: string) =>
   new RegExp(`\\b(?:const|let)\\s+(\\w+)\\s*=\\s*await\\s+${callee}\\([^;]*\\);\\s*if\\s*\\(\\s*!\\s*\\1\\s*\\)`).test(body);
@@ -113,7 +124,7 @@ const checksNull = (body: string, callee: string) =>
 type Rule = { guards: string[]; nullable?: string[]; entry: (f: Fn) => boolean; exempt?: string[]; authorise?: boolean };
 /**
  * The entry points of a source that do not start with the check. `guards`: the calls that are the check; the first await of the body
- * (params aside) must be one, as a statement of the body itself. A function of the same file counts as a guard when it is itself
+ * (params aside) must be one, opening a statement of the body itself. A function of the same file counts as a guard when it is itself
  * guarded (a helper like onCandidate, or another action it delegates to). `nullable`: guards that answer null, whose result must be
  * checked at once. `authorise`: a handler let in by currentMember() must also ask can() / canCandidate() (a session is not a right).
  */
@@ -128,7 +139,7 @@ function unguarded(src: string, rule: Rule): string[] {
     seen.add(f.name);
     const first = awaitsOf(f.body).find((a) => !isParams(a.what));
     let g: string | null = null;
-    if (first?.top && first.what.endsWith('(')) {
+    if (first?.top && startsStatement(first) && first.what.endsWith('(')) {
       const callee = first.what.slice(0, -1);
       if (rule.guards.includes(callee)) g = !(rule.nullable ?? []).includes(callee) || checksNull(f.body, callee) ? callee : null;
       else if (byName.has(callee)) g = guardOf(byName.get(callee)!, seen);
@@ -147,25 +158,55 @@ function unguarded(src: string, rule: Rule): string[] {
 }
 
 const METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'];
-/** HTTP handlers exported in a form the reading above does not follow: `export const GET =`, `export function GET`, `export { h as GET }`, `export *`. */
-function strayHandlers(src: string): string[] {
+type Kind = 'actions' | 'route' | 'page';
+/** The export forms the reading follows, per kind of file; each must start its line. */
+const EXPORT_FORMS: Record<Kind, RegExp[]> = {
+  actions: [/^export\s+async\s+function\s+\w+\s*\(/],
+  route: [new RegExp(`^export\\s+async\\s+function\\s+(?:${METHODS.join('|')})\\s*\\(`), /^export\s+const\s+(?:dynamic|revalidate|runtime|maxDuration|fetchCache|preferredRegion)\s*=/],
+  // generateMetadata is not offered: it would read data before the page's gate (none of the admin pages uses it)
+  page: [/^export\s+default\s+async\s+function\s+\w+\s*\(/, /^export\s+const\s+(?:dynamic|metadata|maxDuration)\s*=/],
+};
+const TYPE_EXPORT = /^export\s+(?:type|interface)\b/;
+/**
+ * Allowlist: every `export` of the code must be one of the forms of its kind, at the start of a line. A config constant holds one
+ * plain value: no second declarator (`export const dynamic = 'x', POST = …`), no function.
+ */
+function badExports(src: string, kind: Kind): string[] {
   const code = blank(src);
-  const out: string[] = [];
-  for (const m of code.matchAll(new RegExp(`\\bexport\\s+(const|let|var|function\\*?|class)\\s+(${METHODS.join('|')})\\b`, 'g'))) out.push(`${m[2]} (export ${m[1]}, not an async function declaration)`);
-  for (const m of code.matchAll(/\bexport\s*(?:type\s*)?\{([^}]*)\}/g)) {
-    for (const part of m[1].split(',')) {
-      const name = part.trim().split(/\s+as\s+/).pop()!.trim();
-      if (METHODS.includes(name)) out.push(`${name} (export { … }, not an async function declaration)`);
+  const bad: string[] = [];
+  for (const m of code.matchAll(/\bexport\b/g)) {
+    const at = m.index;
+    const rest = code.slice(at);
+    const head = /^export\s*(?:default\s+)?(?:async\s+)?(?:function\s*\*?\s*|const\s+|let\s+|var\s+|class\s+)?(?:\{[^}]*\}|\*|\w+)?/.exec(rest)![0];
+    const show = head.replace(/\s+/g, ' ').trim();
+    const lineStart = at === 0 || code[at - 1] === '\n';
+    if (lineStart && TYPE_EXPORT.test(rest)) continue;
+    const form = lineStart ? EXPORT_FORMS[kind].find((re) => re.test(rest)) : undefined;
+    if (!form) { bad.push(`${show} (export form not read)`); continue; }
+    if (/^export\s+const/.test(rest)) {
+      // the value, up to the end of the statement: a ; or a line break outside any bracket
+      let i = rest.indexOf('=') + 1;
+      let d = 0;
+      let value = '';
+      for (; i < rest.length; i++) {
+        const c = rest[i];
+        if (d === 0 && (c === ';' || c === '\n') && value.trim()) break;
+        d += '{(['.includes(c) ? 1 : '})]'.includes(c) ? -1 : 0;
+        if (d === 0 && c === ',') { value = '\0'; break; }
+        value += c;
+      }
+      if (value === '\0' || /=>|\bfunction\b|\basync\b|\bawait\b/.test(value)) bad.push(`${show} (a config export holds one plain value)`);
     }
   }
-  if (/\bexport\s*\*/.test(code)) out.push('export * (handlers not readable)');
-  return out;
+  return bad;
 }
 
 /** A 'use server' file: the directive is its first statement (comments before it allowed). */
 const isUseServerFile = (src: string) => /^['"]use server['"]/.test(src.replace(/^(?:\s+|\/\/[^\n]*|\/\*[\s\S]*?\*\/)*/, ''));
 
-const ACTIONS: Rule = { guards: ['gate', 'gateCandidate'], nullable: ['gate', 'gateCandidate'], entry: (f) => f.exported, exempt: ['loginAction', 'verifyCodeAction', 'logoutAction'] }; // sign-in, code and sign-out: open without a session
+const ACTIONS: Rule = { guards: ['gate', 'gateCandidate'], nullable: ['gate', 'gateCandidate'], entry: (f) => f.exported };
+const ADMIN_ACTIONS_PATH = 'src/app/admin/actions.ts';
+const OPEN_ACTIONS = ['loginAction', 'verifyCodeAction', 'logoutAction']; // sign-in, code and sign-out: open without a session, in that file only
 const PAGES: Rule = { guards: ['pageGate', 'pageGateCandidate'], entry: (f) => f.exported };
 const PANEL_LAYOUT: Rule = { guards: ['currentMember'], nullable: ['currentMember'], entry: (f) => f.exported }; // the frame: any member, the pages gate themselves
 const ROUTES: Rule = { guards: ['currentMember', 'getCandidateFromSession'], entry: (f) => f.exported && METHODS.includes(f.name), authorise: true };
@@ -173,6 +214,7 @@ const ROUTES: Rule = { guards: ['currentMember', 'getCandidateFromSession'], ent
 const PANEL_LAYOUT_PATH = 'src/app/admin/(panel)/layout.tsx';
 /** The entry points open by design. Short, by name; each must exist, so the list cannot go stale. */
 const EXEMPT: Record<string, string> = {
+  'src/app/actions.ts': 'candidate side: the language cookie, and her own row through her session (getCandidateFromSession)',
   'src/app/admin/layout.tsx': 'root of the admin: metadata and a wrapper, no data',
   'src/app/admin/login/page.tsx': 'the sign-in page',
   'src/app/admin/verify/route.ts': 'old sign-in links: a redirect, nothing read',
@@ -194,44 +236,48 @@ const EXEMPT: Record<string, string> = {
   'src/app/reprendre/[token]/route.ts': 'old personal links: a redirect',
 };
 
-/** What is wrong with one file of src/app, by its path: deny by default for every route and every admin page, layout and action. */
+const ROUTE_FILE = /(?:^|\/)route\.(?:ts|tsx|js|mjs)$/;
+const ADMIN_PAGE_FILE = /(?:^|\/)(?:page|layout|template|default)\.(?:tsx|ts|jsx|js)$/;
+
+/**
+ * What is wrong with one file of src/app, by its path. Deny by default: every 'use server' file of src/app, every route, and every
+ * page, layout, template and default of src/app/admin is read; only EXEMPT escapes.
+ */
 function offences(path: string, src: string): string[] {
   if (EXEMPT[path]) return [];
-  const admin = path.startsWith('src/app/admin/');
-  if (admin && isUseServerFile(src)) {
-    // a 'use server' file exports async functions and types only: nothing reachable escapes the reading
-    const other = [...blank(src).matchAll(/^export\b(?!\s+async\s+function\b|\s+type\b|\s+interface\b)(.*)$/gm)].map((m) => `export${m[1]} (not an async function declaration)`);
-    return [...unguarded(src, ACTIONS), ...other];
+  if (isUseServerFile(src)) {
+    return [...unguarded(src, { ...ACTIONS, exempt: path === ADMIN_ACTIONS_PATH ? OPEN_ACTIONS : [] }), ...badExports(src, 'actions')];
   }
-  if (/(?:^|\/)route\.ts$/.test(path)) {
+  if (ROUTE_FILE.test(path)) {
     const read = functionsOf(src).some(ROUTES.entry) ? [] : ['no exported async handler read'];
-    return [...unguarded(src, ROUTES), ...strayHandlers(src), ...read];
+    return [...unguarded(src, ROUTES), ...badExports(src, 'route'), ...read];
   }
-  if (admin && /(?:^|\/)(?:page|layout)\.tsx$/.test(path)) {
+  if (path.startsWith('src/app/admin/') && ADMIN_PAGE_FILE.test(path)) {
     const shape = /^export\s+default\s+async\s+function\s+\w+/m.test(blank(src)) ? [] : ['no `export default async function`'];
-    return [...unguarded(src, path === PANEL_LAYOUT_PATH ? PANEL_LAYOUT : PAGES), ...shape];
+    return [...unguarded(src, path === PANEL_LAYOUT_PATH ? PANEL_LAYOUT : PAGES), ...badExports(src, 'page'), ...shape];
   }
   return [];
 }
 
 const rel = (f: string) => f.split('\\').join('/');
-const routes = walk('src/app').filter((f) => /(?:^|\/)route\.ts$/.test(rel(f))).map(rel);
-const adminFiles = walk('src/app/admin').map(rel);
+const appFiles = walk('src/app').map(rel);
+const adminFiles = appFiles.filter((f) => f.startsWith('src/app/admin/'));
+const routes = appFiles.filter((f) => ROUTE_FILE.test(f));
 
 test('the exceptions exist and are few', () => {
   for (const p of Object.keys(EXEMPT)) assert.ok(existsSync(p), `${p}: listed as an exception but missing`);
   assert.ok(Object.keys(EXEMPT).length <= 20, 'the list of exceptions stays short');
 });
 
-test('every server action of the admin starts with the permission check', () => {
-  const files = adminFiles.filter((f) => isUseServerFile(readFileSync(f, 'utf8')));
-  assert.ok(files.includes('src/app/admin/actions.ts'), 'the admin actions file is found');
+test('every server action starts with the permission check', () => {
+  const files = appFiles.filter((f) => isUseServerFile(readFileSync(f, 'utf8')));
+  assert.ok(files.includes(ADMIN_ACTIONS_PATH), 'the admin actions file is found');
   for (const f of files) assert.deepEqual(offences(f, readFileSync(f, 'utf8')), [], f);
-  // no inline server action anywhere else in the admin: it would escape the reading
-  const inline = adminFiles.filter((f) => !files.includes(f) && /['"]use server['"]/.test(readFileSync(f, 'utf8')));
+  // no inline server action anywhere else in the app: it would escape the reading
+  const inline = appFiles.filter((f) => !files.includes(f) && /['"]use server['"]/.test(readFileSync(f, 'utf8')));
   assert.deepEqual(inline, [], 'files with an inline server action');
   // the two helpers are recognised as checks because they start with gate / gateCandidate and stop on null at once
-  const fns = functionsOf(readFileSync('src/app/admin/actions.ts', 'utf8'));
+  const fns = functionsOf(readFileSync(ADMIN_ACTIONS_PATH, 'utf8'));
   for (const h of ['onCandidate', 'allowed']) {
     const f = fns.find((x) => x.name === h);
     assert.ok(f && !f.exported, `${h} is a local helper`);
@@ -241,7 +287,7 @@ test('every server action of the admin starts with the permission check', () => 
 });
 
 test('every page and layout of the admin starts with the permission check', () => {
-  const files = adminFiles.filter((f) => /(?:^|\/)(?:page|layout)\.tsx$/.test(f));
+  const files = adminFiles.filter((f) => ADMIN_PAGE_FILE.test(f));
   assert.ok(files.length >= 10 && files.includes(PANEL_LAYOUT_PATH), 'the pages are found');
   for (const f of files) assert.deepEqual(offences(f, readFileSync(f, 'utf8')), [], f);
 });
@@ -249,7 +295,6 @@ test('every page and layout of the admin starts with the permission check', () =
 test('every API route checks the session and the permission, unless it is a named exception', () => {
   assert.ok(routes.length >= 20 && routes.includes('src/app/api/admin/talks/[id]/photos/route.ts'), 'the routes are found');
   for (const f of routes) assert.deepEqual(offences(f, readFileSync(f, 'utf8')), [], f);
-  for (const f of adminFiles.filter((x) => x.endsWith('route.ts'))) assert.ok(routes.includes(f), `${f} is read`);
 });
 
 test('the old coarse guards are gone', () => {
@@ -284,10 +329,11 @@ async function late(p: Permission) {
   if (!m) return back('/admin', 'Introuvable', true);
   return m;
 }
+export type Reply = { ok: boolean };
 export async function loginAction(_: unknown, f: FormData) { await requestLogin(String(f.get('email'))); }
 export async function okAction(f: FormData) {
-  const id = Number(f.get('id')); // await run('…') in a comment is not code
-  const s = \`\${'}'} await run(\` + "'";
+  const id = Number(f.get('id')); // await run('…') in a comment is not code; export const x = 1 neither
+  const s = \`\${'}'} await run(\` + "'export const";
   await onCandidate('candidates.view', id);
   await run('UPDATE candidates SET x=1 WHERE id=?', id);
 }
@@ -309,18 +355,42 @@ export async function nestedAction(f: FormData) {
   if (f.has('x')) { await onCandidate('candidates.view', 1); }
   await run('DELETE FROM candidates');
 }
+export async function ifAction(f: FormData) {
+  if (f.has('x')) await onCandidate('candidates.view', 1);
+  await run('DELETE FROM candidates');
+}
+export async function andAction(f: FormData) {
+  f.has('x') && await onCandidate('candidates.view', 1);
+  await run('DELETE FROM candidates');
+}
+export async function ternaryAction(f: FormData) {
+  f.has('x') ? await onCandidate('candidates.view', 1) : null;
+  await run('DELETE FROM candidates');
+}
 export async function noAwaitAction() { return 1; }
 export const arrowAction =
   async (f: FormData) => run('DELETE FROM candidates');
+ export async function indentedAction() { await run('DELETE FROM candidates'); }
+const k = 1; export async function inlineAction() { await run('DELETE FROM candidates'); }
 `;
   assert.ok(isUseServerFile(actions), 'a directive after a block comment is read');
-  assert.deepEqual(offences('src/app/admin/fake-actions.ts', actions).sort(), [
-    'bareGateAction', 'export const arrowAction = (not an async function declaration)', 'lateAction', 'lateNullAction', 'leakAction', 'nestedAction', 'noAwaitAction', 'sloppyAction', 'viaLeakAction',
+  assert.deepEqual(offences(ADMIN_ACTIONS_PATH, actions).sort(), [
+    'andAction', 'bareGateAction', 'export async function indentedAction (export form not read)', 'export async function inlineAction (export form not read)',
+    'export const arrowAction (export form not read)', 'ifAction', 'lateAction', 'lateNullAction', 'leakAction', 'nestedAction',
+    'noAwaitAction', 'sloppyAction', 'ternaryAction', 'viaLeakAction',
   ]);
+  // the open actions are open in the admin's actions file only: the same names elsewhere are read like any other
+  const open = "'use server';\nexport async function loginAction() { await run('DELETE FROM candidates'); }\n";
+  assert.deepEqual(offences(ADMIN_ACTIONS_PATH, open), []);
+  assert.deepEqual(offences('src/app/admin/other-actions.ts', open), ['loginAction']);
+  // a 'use server' file anywhere in the app is read, not only in the admin
+  assert.deepEqual(offences('src/app/(public)/equipe/actions.ts', open), ['loginAction']);
 });
 
 test('the analysis reports pages and layouts that skip the check', () => {
-  const page = `export default async function Fiche({ params }: { params: Promise<{ id: string }> }) {
+  const page = `export const dynamic = 'force-dynamic';
+export const metadata = { title: 'Fiche candidate' };
+export default async function Fiche({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const c = await getCandidate(Number(id));
   await pageGateCandidate('candidates.view', c.id);
@@ -328,21 +398,28 @@ test('the analysis reports pages and layouts that skip the check', () => {
   assert.deepEqual(offences('src/app/admin/(panel)/candidates/[id]/page.tsx', page), ['Fiche']);
   const good = page.replace('const c = await getCandidate(Number(id));\n', '');
   assert.deepEqual(offences('src/app/admin/(panel)/candidates/[id]/page.tsx', good), []);
-  // a page outside (panel) is read too
-  assert.deepEqual(offences('src/app/admin/export/page.tsx', page), ['Fiche']);
+  // a page outside (panel), a template or a .js page are read too
+  for (const p of ['src/app/admin/export/page.tsx', 'src/app/admin/(panel)/template.tsx', 'src/app/admin/(panel)/export/page.js']) assert.deepEqual(offences(p, page), ['Fiche'], p);
+  // the gate under a condition does not count
+  const iffy = "export default async function P({ searchParams }: { searchParams: Promise<{ x?: string }> }) {\n  const s = await searchParams;\n  if (s.x) await pageGate('emails.view');\n  return all('SELECT * FROM email_log');\n}";
+  assert.deepEqual(offences('src/app/admin/(panel)/emails/page.tsx', iffy), ['P']);
+  // generateMetadata is not an export form the reading follows
+  assert.deepEqual(offences('src/app/admin/(panel)/candidates/[id]/page.tsx', good + "\nexport async function generateMetadata() { return { title: (await getCandidate(1)).name }; }").sort(),
+    ['export async function generateMetadata (export form not read)', 'generateMetadata']);
   // a page let in by currentMember() alone is refused: a session is not a permission
   const member = 'export default async function P() {\n  const m = await currentMember();\n  if (!m) redirect(\'/admin/login\');\n  return all(\'SELECT * FROM candidates\');\n}';
   assert.deepEqual(offences('src/app/admin/(panel)/export/page.tsx', member), ['P']);
   // the panel layout: currentMember() then a stop on null, at once
   assert.deepEqual(offences(PANEL_LAYOUT_PATH, member), []);
   assert.deepEqual(offences(PANEL_LAYOUT_PATH, member.replace("if (!m) redirect('/admin/login');", '')), ['P']);
-  assert.deepEqual(offences(PANEL_LAYOUT_PATH, 'export default function L() { return null; }'), ['no `export default async function`']);
+  assert.deepEqual(offences(PANEL_LAYOUT_PATH, 'export default function L() { return null; }'), ['export default function L (export form not read)', 'no `export default async function`']);
 });
 
 test('the analysis reports routes that skip the check, in any directory, in any export form', () => {
   const leak = "export async function GET() {\n  return Response.json(await all('SELECT * FROM candidates'));\n}";
   assert.deepEqual(offences('src/app/api/equipe/export/route.ts', leak), ['GET']);
-  const signedIn = "export async function GET() {\n  const m = await currentMember();\n  if (!m) return new Response(null, { status: 404 });\n  return Response.json(await all('SELECT * FROM candidates'));\n}";
+  assert.deepEqual(offences('src/app/api/equipe/export/route.js', leak), ['GET']);
+  const signedIn = "export const dynamic = 'force-dynamic';\nexport async function GET() {\n  const m = await currentMember();\n  if (!m) return new Response(null, { status: 404 });\n  return Response.json(await all('SELECT * FROM candidates'));\n}";
   assert.deepEqual(offences('src/app/api/equipe/export/route.ts', signedIn), ['GET (signed in, but no can / canCandidate)']);
   const allowed = signedIn.replace('if (!m)', "if (!m || !can(m, 'emails.view'))");
   assert.deepEqual(offences('src/app/api/equipe/export/route.ts', allowed), []);
@@ -353,18 +430,21 @@ test('the analysis reports routes that skip the check, in any directory, in any 
   if (!m || !(await canCandidate(m, 'candidates.view', photo.candidate_id))) return null;
 }`;
   assert.deepEqual(offences('src/app/api/photos/[id]/route.ts', route), ['GET']);
-  const forms = `export const dynamic = 'force-dynamic';
-export const GET =
+  const forms = `export const GET =
   async () => Response.json(await all('SELECT * FROM candidates'));
 export function HEAD() { return new Response(null); }
 async function handler() { return Response.json(await all('SELECT * FROM candidates')); }
 export { handler as POST, handler as DELETE };
 export * from './elsewhere';
+export const dynamic = 'force-dynamic', PATCH = async () => handler();
+export const { PUT } = handlers;
+ export async function OPTIONS() { return handler(); }
+const k = 1; export async function OPTIONS() { return handler(); }
 `;
   assert.deepEqual(offences('src/app/api/equipe/export/route.ts', forms).sort(), [
-    'DELETE (export { … }, not an async function declaration)', 'GET (export const, not an async function declaration)', 'HEAD (export function, not an async function declaration)',
-    'POST (export { … }, not an async function declaration)', 'export * (handlers not readable)', 'no exported async handler read',
-  ]);
+    'export *', 'export async function OPTIONS', 'export async function OPTIONS', 'export const GET', 'export const dynamic', 'export const { PUT }',
+    'export function HEAD', 'export { handler as POST, handler as DELETE }', 'no exported async handler read',
+  ].map((x) => (x.startsWith('export') ? `${x} (${x === 'export const dynamic' ? 'a config export holds one plain value' : 'export form not read'})` : x)).sort());
   // the named exceptions only: the same leak in a candidate route is not this test's business, in a new one it is
   assert.deepEqual(offences('src/app/api/health/route.ts', leak), []);
   assert.deepEqual(offences('src/app/api/health/export/route.ts', leak), ['GET']);
