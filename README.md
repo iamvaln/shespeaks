@@ -24,6 +24,7 @@ SheSpeaks runs on a shared Docker VPS (Postgres, app, Traefik, daily reminders, 
 - `develop` → push builds the images and deploys the **preprod** (`sheleads.techiesconnect.net`, no real email, no cron).
 - A `v*` tag → deploys **production** (`shespeaks.techiesconnect.org`) after a manual approval in the GitHub `production` environment.
 - Configuration: one env file per environment on the VPS, from `.env.compose.example`. Migrations and seed run in the `migrate` service on each deploy.
+- Signup checks: **Vigie**, the Techies Connect fraud and contact check service (`VIGIE_URL`, `VIGIE_API_KEY`, already set on the VPS). Integration guide in French, not wired yet: [docs/integration-vigie.md](docs/integration-vigie.md).
 - Reminders: the `cron` service calls `/api/cron/reminders` daily; photos live in the `uploads` volume.
 - The move from Vercel + Supabase (`ops/cutover.sh`) is described in the guide.
 
