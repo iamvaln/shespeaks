@@ -75,7 +75,7 @@ Serveur uniquement. `VIGIE_URL` et `VIGIE_API_KEY` vides : intégration désacti
 - `linkAccount(checkId, candidateId)` → `POST /v1/accounts`. `forgetAccount(candidateId)` → `DELETE /v1/accounts/{id}` (404 = déjà
   oublié, normal). Ni l'un ni l'autre ne lève d'erreur : échec journalisé, l'action continue.
 - **Téléphone** : envoyé en E.164 (`parsePhoneNumberFromString(raw)?.number`, libphonenumber `min` suffit). Un numéro que
-  libphonenumber ne sait pas lire du tout donne l'erreur de champ `invalid_whatsapp` **localement**, sans appel : c'est du format.
+  libphonenumber ne sait pas lire du tout donne l'erreur de champ `invalid_phone` **localement**, sans appel : c'est du format.
 - **IP** : `requestIp()` de `ratelimit.ts`, envoyée seulement si `net.isIP()` la reconnaît (jamais `'unknown'`).
 - **Nom** : `P1`, en `display_name` (usurpation du nom).
 - **Toujours l'e-mail et le numéro ensemble** : `POST /v1/accounts` remplace les empreintes du compte, et un champ absent effacerait
