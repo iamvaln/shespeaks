@@ -11,10 +11,10 @@ export const dynamic = 'force-dynamic';
 export async function GET(_req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
   const { id } = await ctx.params;
   const owner = await getCandidateFromSession();
-  const m = owner ? null : await currentMember();
+  const m = await currentMember();
   const n = Number(id);
   const photo = Number.isInteger(n) && n > 0 && n <= 2147483647 ? await get<Photo>('SELECT * FROM photos WHERE id=?', n) : undefined;
-  const allowed = !!photo && (owner ? owner.id === photo.candidate_id : !!m && (await canCandidate(m, 'candidates.view', photo.candidate_id)));
+  const allowed = !!photo && (owner?.id === photo.candidate_id || (!!m && (await canCandidate(m, 'candidates.view', photo.candidate_id))));
   if (!photo || !allowed) return new NextResponse('Not found', { status: 404 });
   if (storageMode() === 'supabase') {
     // Bytes never pass through the function (Vercel's 4.5 MB response cap): redirect to a short-lived signed URL.

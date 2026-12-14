@@ -22,7 +22,7 @@ let sessions;
 let cookies;
 let routes = {};
 let C, D, A; // a coach, another coach, an admin
-let mine, theirs;
+let mine, theirs, third;
 
 const urlFor = (db) => { const u = new URL(adminUrl.replace(/^postgres(ql)?:/, 'http:')); u.pathname = `/${db}`; u.search = ''; return u.toString().replace(/^http:/, 'postgres:'); };
 const JPG = () => sharp({ create: { width: 40, height: 30, channels: 3, background: { r: 200, g: 80, b: 120 } } }).jpeg().toBuffer();
@@ -66,6 +66,7 @@ before(async () => {
   };
   mine = await seed(C);
   theirs = await seed(D);
+  third = await seed(D);
   const [{ id: art }] = await raw`insert into articles (source_lang, published, title_fr) values ('fr', 0, 'Brouillon') returning id`;
   const [{ id: artPhoto }] = await raw`insert into article_photos (article_id, num, filename, mime, size) values (${art}, 1, ${'articles/' + art + '/1.jpg'}, 'image/jpeg', ${bytes.length}) returning id`;
   await storage.putObject('articles/' + art + '/1.jpg', bytes, 'image/jpeg');
@@ -110,6 +111,14 @@ test('candidacy photo: owner or a member who may view the candidate, otherwise 4
   globalThis.__ssCookies[cookies.CANDIDATE_COOKIE] = await sessions.createSession({ subject: 'candidate', candidateId: theirs.id });
   assert.equal((await get(routes.photo, theirs.photo)).status, 200, 'owner');
   assert.equal((await get(routes.photo, mine.photo)).status, 404, 'another candidate');
+});
+
+test('candidacy photo: a candidate cookie does not hide the team session', { skip }, async () => {
+  globalThis.__ssCookies[cookies.CANDIDATE_COOKIE] = await sessions.createSession({ subject: 'candidate', candidateId: theirs.id });
+  await signIn(C);
+  assert.equal((await get(routes.photo, mine.photo)).status, 200, 'her own candidate, through the team session');
+  assert.equal((await get(routes.photo, theirs.photo)).status, 200, 'the candidate whose cookie she holds');
+  assert.equal((await get(routes.photo, third.photo)).status, 404, 'a third candidate out of her scope');
 });
 
 test('talk photo of an unpublished talk: only a member who may view its candidate', { skip }, async () => {
