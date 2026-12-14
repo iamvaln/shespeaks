@@ -4,7 +4,7 @@ Interest form and coaching platform for women in tech (front office) + coach fol
 `SheSpeaks-Specification-plateforme.pdf` and the brand guide. See [`PLAN.md`](PLAN.md) for the build checklist.
 
 - **Front office** (`/`): home → interest form (profile, experience, project, then the two screens of branch A/B/C/D) → confirmation + personalised roadmap, where the speaker photo is added when she prepares her submission. FR/EN, mobile first, no account, autosave at every screen, resume from any browser by signing in with her email and a one-time code (`/acces`).
-- **Admin** (`/admin`): passwordless coach login, dashboard, candidates list + fiche (answers, topic tracks review, subject, review grid, roadmap preview, status history, notes, photos), DevFest calendar, coaches, settings, email log.
+- **Admin** (`/admin`): passwordless coach login, dashboard, candidates list + fiche (answers, topic tracks review, subject, review grid, roadmap preview, status history, notes, photos), DevFest calendar, team (roles admin and coach, see *Team access*), settings, email log.
 
 ## Public site
 
@@ -79,6 +79,31 @@ One-time setup (repository owner):
 3. Optionally protect `main` and `develop` (require the *CI* check).
 
 Preprod and production each have their own Postgres container on the VPS (see *Deploy*). A push to `develop` migrates the preprod database; a `v*` tag runs the `migrate` service on the production database before `up -d` starts the new code, so for a moment the **previous** release runs on the new schema. Keep migrations additive: a column or table the code stops reading is dropped in a migration of a **later** release than the code that stops reading it (e.g. `0024_token_nullable.sql`, then `0025_drop_plaintext_tokens.sql`).
+
+## Team access: roles and permissions
+
+Two roles, **admin** and **coach**, which one person can hold together. The roles and what each allows are fixed in code
+(`src/lib/permissions.ts`); only **who holds them** is decided in the admin, in table `team_roles` (migration `0026_team_roles.sql`).
+
+| Role | Permissions | Reach |
+|---|---|---|
+| coach | `candidates.view`, `candidates.follow`, `candidates.message`, `candidates.subject`, `candidates.photos`, `talks.prepare` | her own candidates only (`candidates.coach_id` = her id) |
+| admin | the six above, plus `talks.publish`, `candidates.admit_late`, `candidates.assign`, `candidates.change_email`, `candidates.delete`, `events.manage`, `articles.manage`, `emails.view`, `settings.manage`, `domains.manage`, `team.view`, `team.invite`, `team.toggle`, `roles.assign` | every candidate |
+
+**Where to assign them:** Admin → **Équipe** (`/admin/coaches`, needs `team.view`). Inviting someone (`team.invite`) sets their roles
+(coach ticked by default); the roles of a member are changed there too (`roles.assign`). Two changes are refused: taking the admin
+role from the **last active admin** (« Il faut au moins un admin actif. »), and leaving an active person **with no role** (deactivate
+her instead). An active member without any role cannot sign in. Deactivating someone, or taking the coach role away, puts her
+candidates back « À attribuer ». A new candidate is born unassigned; whoever holds `candidates.assign` chooses her coach in the
+fiche's « Suivi » card. The seed (`ADMIN_EMAIL`) and the first sign-in with `ADMIN_EMAIL` on an empty team make that first member admin and coach.
+
+**How it is enforced:** `src/lib/authz.ts` is the one place that decides. Every server action starts with `gate` / `gateCandidate`,
+every admin page and layout with `pageGate` / `pageGateCandidate` / `currentMember`, every team API route with `currentMember`
+(or the candidate's own session, for her photos; lists and counts are filtered with `scopeOf`). Refusal by default, and never « forbidden »: a page out of reach is a 404, an action
+answers « Candidate introuvable » or « Introuvable », an API route 404, exactly as for something that does not exist. Hiding a button
+is never the check. `tests/authz-guard.test.ts` reads the sources and fails when an action, a page, a layout or a team API route
+reaches data before the check, or when a permission is unused or unknown; the smoke test signs in a coach-only member and checks the
+admin pages and someone else's candidate answer 404.
 
 ## Coach login: rate limits
 

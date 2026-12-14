@@ -1,28 +1,10 @@
 // Coach sign-in: an emailed one-time code (login-codes.ts), typed back on the login page, opens a server-side session (sessions.ts).
-import { cache } from 'react';
-import { cookies } from 'next/headers';
-import { redirect } from 'next/navigation';
 import { get, insert, run, tx } from './db.ts';
 import type { Coach } from './data.ts';
 import { appUrl, coachInvite, deferMail, loginCodeEmail, runNow, sendMail } from './mail.ts';
 import { issueLoginCode, verifyLoginCode } from './login-codes.ts';
 import { checkLoginRate } from './ratelimit.ts';
-import { readSession } from './sessions.ts';
 import { grantInitialRoles } from './team.ts';
-import { COACH_COOKIE } from './session-cookies.ts';
-
-// cache(): the layout and the page of a request share one lookup
-export const getSessionCoach = cache(async (): Promise<Coach | null> => {
-  const s = await readSession((await cookies()).get(COACH_COOKIE)?.value); // refuses a coach who is no longer active
-  if (s?.subject !== 'coach') return null;
-  return (await get<Coach>('SELECT * FROM coaches WHERE id=? AND active=1', s.coachId)) ?? null;
-});
-
-export async function requireCoach(): Promise<Coach> {
-  const c = await getSessionCoach();
-  if (!c) redirect('/admin/login');
-  return c;
-}
 
 /** Who may sign in: an active member who holds at least one role. Anyone else is answered like an unknown address. */
 const signInable = (email: string) =>

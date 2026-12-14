@@ -139,7 +139,7 @@ await run('D', 'Danielle Eto', [
   const img = await fetch(BASE + `/api/photos/${up.json.photos[0].id}`, { headers: { cookie: c.cookie() } });
   ok(img.status === 200 && img.headers.get('content-type') === 'image/png', 'photo: owner can read it');
   const anon = await fetch(BASE + `/api/photos/${up.json.photos[0].id}`);
-  ok(anon.status === 403, 'photo: anonymous cannot read it');
+  ok(anon.status === 404, 'photo: anonymous cannot read it (404, like a photo that does not exist: never « forbidden »)');
   r = await c.post('/api/diag/consent', { consent: true });
   ok(r.status === 200 && r.json?.ok, 'photo: consent is recorded from the roadmap');
   const plan = await c.get('/plan');
@@ -173,19 +173,23 @@ const askCode = async (email, ip) => {
   const login = hiddenFields(await (await fetch(BASE + '/admin/login', { headers: { 'x-forwarded-for': ip } })).text());
   return { asked: await loginPost('/admin/login', [...login, ['email', email]], ip), login };
 };
+/** Signs a team member in through the login page (email, then a planted code); her session cookie, or '' when no session opened. */
+async function signInMember(email) {
+  const ip = randomIp();
+  const { asked } = await askCode(email, ip);
+  const step = hiddenFields(asked.text);
+  const code = await plantCode(email, 'coach');
+  const r = await loginPost('/admin/login', [...step.filter(([n]) => n !== 'email'), ['email', email], ['code', code]], ip);
+  return r.location.endsWith('/admin') ? r.cookies.join('; ') : '';
+}
 let coachCookiePromise = null;
+/** The first active member (the seed makes her admin and coach): every page is hers. */
 function coachCookie() {
   if (!process.env.SESSION_SECRET || !process.env.DATABASE_URL) return Promise.resolve('');
   return (coachCookiePromise ??= (async () => {
     const sql = await getSql();
     const [row] = await sql`select email from coaches where active = 1 order by id limit 1`;
-    if (!row) return '';
-    const ip = randomIp();
-    const { asked } = await askCode(row.email, ip);
-    const step = hiddenFields(asked.text);
-    const code = await plantCode(row.email, 'coach');
-    const r = await loginPost('/admin/login', [...step.filter(([n]) => n !== 'email'), ['email', row.email], ['code', code]], ip);
-    return r.location.endsWith('/admin') ? r.cookies.join('; ') : '';
+    return row ? signInMember(row.email) : '';
   })());
 }
 
@@ -221,7 +225,7 @@ else {
     ok(total((await admin(`/admin/candidates?${query}`)).text) === all, `coach space: ?${query} is ignored (same list as without)`);
   }
   // the other pages, with a marker of their own
-  for (const [path, marker] of [['/admin/events', 'Ajouter un événement'], ['/admin/coaches', 'Inviter une coach'], ['/admin/settings', 'Configuration du serveur'], ['/admin/emails', 'Resend']]) {
+  for (const [path, marker] of [['/admin/events', 'Ajouter un événement'], ['/admin/coaches', 'Inviter une personne'], ['/admin/settings', 'Configuration du serveur'], ['/admin/emails', 'Resend']]) {
     const r = await admin(path);
     ok(r.status === 200 && r.text.includes(marker), `coach space: ${path} renders (« ${marker} »)`);
   }
@@ -269,6 +273,41 @@ else {
   const [nTwice, nOnce] = [count('Race Double'), count('Race Single')];
   ok(nOnce > 0 && nTwice === nOnce, `race: the coach email is not doubled (${nTwice} for two simultaneous submissions, ${nOnce} for one)`);
   ok(!/class="a-track[ "]/.test((await admin(`/admin/candidates/${await ficheId('Race Single')}`)).text), 'no track is generated when she sends her form: the coach generates them');
+}
+
+// a member who is coach only: the admin pages and a candidate assigned to someone else are « not found » for her, and her lists never
+// name that candidate. Her account is created here and removed at the end; the candidate stays, like the others of the run.
+if (!process.env.SESSION_SECRET || !process.env.DATABASE_URL) console.log('SKIP  coach-only checks (SESSION_SECRET or DATABASE_URL not set)');
+else {
+  const sql = await getSql();
+  const name = 'Zoé Horsperimetre';
+  const theirs = new Client();
+  await theirs.start(profile(name));
+  const [first] = await sql`select id from coaches where active = 1 order by id limit 1`;
+  const [cand] = await sql`update candidates set coach_id = ${first.id} where email = ${profile(name).P4} returning id`;
+  ok(!!cand, 'coach only: a candidate assigned to the first member exists');
+  const email = `coachseule${RUN}@example.com`;
+  const [member] = await sql`insert into coaches (name, email) values ('Coach Seule', ${email}) returning id`;
+  try {
+    await sql`insert into team_roles (coach_id, role, granted_by) values (${member.id}, 'coach', ${first.id})`;
+    const cookie = await signInMember(email);
+    ok(!!cookie, 'coach only: email + code open her session');
+    const page = async (path) => { const r = await fetch(BASE + path, { headers: { cookie }, redirect: 'manual' }); return { status: r.status, text: await r.text() }; };
+    for (const path of ['/admin/emails', '/admin/settings', '/admin/coaches', `/admin/candidates/${cand?.id}`]) {
+      const r = await page(path);
+      ok(r.status === 404 && !r.text.includes(name), `coach only: ${path} is a 404 (${r.status}), and says nothing of the candidate`);
+    }
+    for (const path of ['/admin', '/admin/candidates']) {
+      const r = await page(path);
+      ok(r.status === 200 && !r.text.includes(name), `coach only: ${path} renders (${r.status}) without the name of a candidate who is not hers`);
+    }
+    // the control: the same name is on the first member's list, so its absence above means something
+    const adminCookie = await coachCookie();
+    const list = await (await fetch(BASE + `/admin/candidates?q=${encodeURIComponent(name)}`, { headers: { cookie: adminCookie } })).text();
+    ok(list.includes(name), 'coach only: the first member (admin) does see that candidate in the list');
+  } finally {
+    await sql`delete from coaches where id = ${member.id}`; // her roles and sessions go with her
+  }
 }
 
 // sign in with email and code; the old personal links open nothing
