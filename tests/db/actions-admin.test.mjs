@@ -114,19 +114,23 @@ test('an admin invites with the roles ticked, recorded as given by her; none tic
 });
 
 test('setRolesAction changes roles, and refuses to remove the last admin', { skip }, async () => {
-  await raw`delete from team_roles where role='admin' and coach_id <> ${A}`;
-  await signIn(A);
-  await assert.rejects(() => actions.setRolesAction(form({ id: C, role_admin: '1', role_coach: '1' })), (e) => { assert.equal(e.message, 'redirect /admin/coaches?msg=R%C3%B4les%20mis%20%C3%A0%20jour'); return true; });
-  assert.deepEqual(await rolesOf(C), ['admin', 'coach']);
-  await raw`delete from team_roles where coach_id=${C} and role='admin'`;
-  const r = await (await import('../../src/lib/team.ts')).setRoles(A, A, ['admin']);
-  assert.equal(r.ok, true);
-  await assert.rejects(() => actions.setRolesAction(form({ id: A, role_coach: '1' })), (e) => {
-    assert.match(e.message, /^redirect \/admin\/coaches\?err=/);
-    return true;
-  });
-  assert.ok((await rolesOf(A)).includes('admin'), 'the last admin keeps her role');
-  await raw`insert into team_roles (coach_id, role) values (${A}, 'coach') on conflict do nothing`;
+  const saved = await raw`select coach_id, role, granted_by from team_roles`;
+  try {
+    await raw`delete from team_roles where role='admin' and coach_id <> ${A}`; // A is the only admin
+    await signIn(A);
+    await assert.rejects(() => actions.setRolesAction(form({ id: C, role_admin: '1', role_coach: '1' })), (e) => { assert.equal(e.message, 'redirect /admin/coaches?msg=R%C3%B4les%20mis%20%C3%A0%20jour'); return true; });
+    assert.deepEqual(await rolesOf(C), ['admin', 'coach']);
+    await assert.rejects(() => actions.setRolesAction(form({ id: C, role_coach: '1' })), /\?msg=/); // two admins: one may go
+    assert.deepEqual(await rolesOf(C), ['coach']);
+    await assert.rejects(() => actions.setRolesAction(form({ id: A, role_coach: '1' })), (e) => {
+      assert.equal(e.message, `redirect /admin/coaches?err=${encodeURIComponent('Il faut au moins un admin actif.')}`);
+      return true;
+    });
+    assert.ok((await rolesOf(A)).includes('admin'), 'the last admin keeps her role');
+  } finally {
+    await raw`delete from team_roles`;
+    for (const r of saved) await raw`insert into team_roles (coach_id, role, granted_by) values (${r.coach_id}, ${r.role}, ${r.granted_by})`;
+  }
 });
 
 test('toggleCoachAction: not oneself; a coach is deactivated and her candidates become unassigned', { skip }, async () => {
