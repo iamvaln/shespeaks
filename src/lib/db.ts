@@ -182,6 +182,9 @@ export async function insert(text: string, ...p: Param[]): Promise<number> {
   return r[0].id;
 }
 
+/** True inside tx(): for code whose refusal must roll back its own writes, which a nested tx() (run inline, no savepoint) cannot do. */
+export const inTx = (): boolean => als.getStore() !== undefined;
+
 export async function tx<T>(fn: () => Promise<T>): Promise<T> {
   if (als.getStore()) return fn(); // already inside a transaction
   // The caller is released by this promise, not by begin(): after a timeout the library queues a ROLLBACK on the stalled connection and settles

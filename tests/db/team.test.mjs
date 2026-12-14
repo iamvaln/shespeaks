@@ -168,6 +168,18 @@ test('a refused setRoles leaves the candidates assigned', { skip }, async () => 
   assert.equal(await coachOf(c), a);
 });
 
+test('setRoles and setActive refuse to run inside another transaction, which could not undo a refused change', { skip }, async () => {
+  const db = await import('../../src/lib/db.ts');
+  await onlyTheseAdmins();
+  const a = await member(['admin', 'coach']);
+  const b = await member(['coach']);
+  await assert.rejects(() => db.tx(async () => team.setRoles(a, a, ['coach'])), /setRoles must not run inside another transaction/);
+  await assert.rejects(() => db.tx(async () => team.setActive(b, a, false)), /setActive must not run inside another transaction/);
+  assert.deepEqual(await rolesIn(a), ['admin', 'coach'], 'the admin row is still there');
+  assert.equal((await raw`select active from coaches where id=${a}`)[0].active, 1);
+  assert.equal(await activeAdmins(), 1);
+});
+
 test('granted_by: setRoles records who gave the role added', { skip }, async () => {
   const a = await member(['admin']);
   const b = await member(['coach']);

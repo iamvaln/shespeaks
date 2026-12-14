@@ -1,6 +1,6 @@
 // Who has which role (team_roles), and the rules around it. The roles and what they allow are fixed in permissions.ts; here only who
 // holds them changes. Who may call setRoles or setActive (roles.assign, team.toggle) is checked by the caller.
-import { all, run, tx } from './db.ts';
+import { all, inTx, run, tx } from './db.ts';
 import type { Coach } from './data.ts';
 import { ROLES, isRole, type Role } from './permissions.ts';
 import { revokeCoachSessions } from './sessions.ts';
@@ -35,7 +35,10 @@ export async function grantInitialRoles(coachId: number): Promise<void> {
  * admin, read after the change, sees the other changes committed (two admins removing each other's admin role at once leave one).
  * A refusal rolls back everything the change wrote.
  */
-async function teamChange(fn: () => Promise<void>): Promise<Outcome> {
+async function teamChange(name: string, fn: () => Promise<void>): Promise<Outcome> {
+  // A refusal undoes the change by rolling back its own transaction. Inside another one, tx() runs inline with no savepoint: the
+  // refusal would be answered while the outer transaction still commits what the change wrote (the last admin's role, gone).
+  if (inTx()) throw new Error(`${name} must not run inside another transaction`);
   try {
     await tx(async () => {
       await run(`SELECT pg_advisory_xact_lock(hashtext('team_roles'))`);
@@ -55,7 +58,7 @@ async function teamChange(fn: () => Promise<void>): Promise<Outcome> {
 /** Sets exactly these roles (unknown ones ignored). A role added records who gave it; a role kept is left as it was. */
 export async function setRoles(actorId: number, coachId: number, roles: Role[]): Promise<Outcome> {
   const wanted = ordered(roles);
-  return teamChange(async () => {
+  return teamChange('setRoles', async () => {
     const target = (await all<{ active: number }>('SELECT active FROM coaches WHERE id=?', coachId))[0];
     if (!target) throw new Refusal(NOT_FOUND);
     if (target.active === 1 && !wanted.length) throw new Refusal(NO_ROLE);
@@ -75,7 +78,7 @@ export async function setRoles(actorId: number, coachId: number, roles: Role[]):
 /** Deactivation: never oneself, never the last active admin; her candidates go back to « à attribuer » and her sessions close. Reactivation is free. */
 export async function setActive(actorId: number, coachId: number, active: boolean): Promise<Outcome> {
   if (!active && actorId === coachId) return { ok: false, msg: SELF };
-  const r = await teamChange(async () => {
+  const r = await teamChange('setActive', async () => {
     if (!(await run(`UPDATE coaches SET active = ${active ? 1 : 0} WHERE id = ?`, coachId))) throw new Refusal(NOT_FOUND);
     if (!active) await run('UPDATE candidates SET coach_id = NULL WHERE coach_id = ?', coachId);
   });
