@@ -116,7 +116,7 @@ export default async function Settings({ searchParams }: { searchParams: Promise
 
         <section className="a-card a-stack">
           <h2 className="a-h2">Relances automatiques</h2>
-          <label className="a-check"><input type="checkbox" name="reminders_enabled" defaultChecked={v.reminders_enabled === 'true'} /><span>Relancer les candidates dont le parcours est inachevé (email à la candidate si elle a laissé une adresse, alerte à la coach dans tous les cas)</span></label>
+          <label className="a-check"><input type="checkbox" name="reminders_enabled" defaultChecked={v.reminders_enabled === 'true'} /><span>Relancer les candidates dont le parcours est inachevé (email à la candidate si elle a laissé une adresse, alerte au coach de la candidate, ou aux admins si elle n’en a pas)</span></label>
           <div className="a-grid-3">
             <label className="a-label">1re relance après (heures)<input className="a-input" type="number" min={1} name="reminder_first_hours" defaultValue={v.first} /></label>
             <label className="a-label">Intervalle entre relances (heures)<input className="a-input" type="number" min={1} name="reminder_interval_hours" defaultValue={v.interval} /></label>

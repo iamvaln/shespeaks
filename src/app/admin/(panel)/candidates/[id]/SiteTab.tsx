@@ -53,7 +53,7 @@ export async function SiteTab({ id, canPublish }: { id: number; canPublish: bool
             <label className="a-check"><input type="checkbox" name="published" value="1" defaultChecked={!!talk?.published} />
               <span><strong>Publier sur le site</strong><br /><span className="a-sub" style={{ whiteSpace: 'normal' }}>Seulement avec son accord.</span></span></label>
           ) : (
-            <p className="a-sub" style={{ margin: 0, whiteSpace: 'normal' }}>{talk?.published ? <strong>Publié sur le site.</strong> : <><strong>Pas encore publié.</strong> Un admin le publie, avec son accord, une fois ce bloc enregistré.</>}</p>
+            <p className="a-sub" style={{ margin: 0, whiteSpace: 'normal' }}>{talk?.published ? <strong>Publié sur le site.</strong> : <><strong>Pas encore publié.</strong> La publication revient aux admins, avec son accord, une fois ce bloc enregistré.</>}</p>
           )}
           {talk?.published && !offStage ? <p style={{ margin: 0 }}><Link href={`/talks/${talkSlug(talk.id, name)}`} target="_blank">Voir sa page</Link></p> : null}
           <label className="a-label">Nom public<input className="a-input" name="public_name" defaultValue={name} maxLength={80} placeholder="Prénom Nom, comme sur son affiche" /></label>
