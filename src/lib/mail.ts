@@ -437,6 +437,16 @@ export function coachStalledDigest(recipientName: string, items: StalledItem[], 
   });
 }
 
+export function candidateAssignedEmail(coachName: string, candidateName: string, url: string): Built {
+  return build("Une candidate t'a été confiée", {
+    heading: 'Une candidate t’a été confiée',
+    paragraphs: [`Bonjour ${first(coachName)}, ${candidateName} fait désormais partie des candidates que tu accompagnes. Sa fiche est prête : tu y trouves son parcours, ses messages et la suite à lui proposer.`],
+    facts: [['Candidate', candidateName]],
+    cta: { label: 'Ouvrir la fiche', url },
+    footer: 'SheSpeaks · espace coach',
+  });
+}
+
 /** The 6-digit code that opens a space (candidate) or the coach space: typed on the page where it was asked, never a link. */
 export function loginCodeEmail(code: string, loc: Locale, who: 'candidate' | 'coach'): Built {
   const footer = who === 'coach' ? 'SheSpeaks · espace coach' : undefined;

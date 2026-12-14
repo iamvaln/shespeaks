@@ -339,7 +339,7 @@ test('one email per candidate and day: the other passes wait, nothing is claimed
   const waiting = await finished('sujet');
   await raw`update proposals set sent_at = (now() at time zone 'utc') - interval '3 days' where candidate_id = ${waiting}`;
   await raw`insert into calendar_reminders (candidate_id, key) values (${waiting}, 'closing:old:3')`; // written to today
-  assert.equal(await reminders.remindPendingProposals(now), 0);
+  assert.deepEqual(await reminders.remindPendingProposals(now), []);
   assert.equal((await raw`select reminded_at from proposals where candidate_id = ${waiting}`)[0].reminded_at, null, 'its one reminder is still to come');
 
   // two dossiers on one mailbox: one per run

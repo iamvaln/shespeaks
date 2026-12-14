@@ -122,17 +122,8 @@ export async function getFormRefs(today = todayIso(), own?: Pick<Candidate, 'cit
 // ---- candidates --------------------------------------------------------------
 export const getCandidate = (id: number) => get<Candidate>('SELECT * FROM candidates WHERE id=?', id);
 
-/** Least-loaded active coach (with a single coach at launch this is always that coach). */
-export async function pickCoachId(): Promise<number | null> {
-  const r = await get<{ id: number }>(
-    `SELECT c.id FROM coaches c WHERE c.active=1
-     ORDER BY (SELECT COUNT(*) FROM candidates x WHERE x.coach_id=c.id), c.id LIMIT 1`,
-  );
-  return r?.id ?? null;
-}
-
 export async function createCandidate(locale: Locale): Promise<Candidate> {
-  const id = await insert('INSERT INTO candidates (locale, coach_id) VALUES (?,?)', locale, await pickCoachId());
+  const id = await insert('INSERT INTO candidates (locale) VALUES (?)', locale);
   return (await getCandidate(id))!;
 }
 

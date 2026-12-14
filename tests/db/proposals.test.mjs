@@ -27,6 +27,7 @@ before(async () => {
   P.setProposalMailer({ toCandidate: async (id, what) => { mails.push(`candidate:${what}`); }, toCoaches: async (id, what, comment) => { mails.push(`coach:${what}:${comment ?? ''}`); } });
   raw = postgres(url, { max: 2, onnotice: () => {} });
   await raw`insert into coaches (id, name, email) overriding system value values (1, 'Coach', 'coach@example.org')`; // the coach id used below
+  await raw`insert into team_roles (coach_id, role) values (1, 'coach')`; // team emails go to her only while she holds the coach role
 });
 after(async () => {
   if (!admin) return;
@@ -183,10 +184,10 @@ test('a proposal unanswered for 48 h gets one reminder, never two', { skip }, as
   await raw`insert into subjects (candidate_id, title, abstract) values (${id}, 'T', 'A')`;
   await P.sendSubject(id, 1);
   await raw`update proposals set sent_at = (now() at time zone 'utc') - interval '49 hours' where candidate_id = ${id}`;
-  assert.ok((await rem.remindPendingProposals(new Date())) >= 1);
+  assert.ok((await rem.remindPendingProposals(new Date())).length >= 1);
   const [{ reminded_at }] = await raw`select reminded_at from proposals where candidate_id = ${id}`;
   assert.ok(reminded_at);
-  assert.equal(await rem.remindPendingProposals(new Date()), 0, 'second call sends nothing');
+  assert.deepEqual(await rem.remindPendingProposals(new Date()), [], 'second call sends nothing');
   assert.equal((await raw`select count(*)::int as n from email_log where candidate_id = ${id} and kind = 'candidate_proposal_reminder'`)[0].n, 1);
 });
 
