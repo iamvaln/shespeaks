@@ -104,8 +104,10 @@ test('revoking a coach\'s sessions (what deactivation does) signs them out at on
   assert.equal(await sessions.readSession(a), null);
   assert.equal(await sessions.readSession(b), null);
   const src = readFileSync('src/app/admin/actions.ts', 'utf8');
-  const toggle = src.slice(src.indexOf('export async function toggleCoachAction'), src.indexOf('// ---- settings'));
-  assert.ok(toggle.includes('revokeCoachSessions'), 'toggleCoachAction revokes on deactivation');
+  const toggle = src.slice(src.indexOf('export async function toggleCoachAction'), src.indexOf('export async function setRolesAction'));
+  assert.ok(toggle.includes('setActive('), 'toggleCoachAction goes through setActive');
+  const team = readFileSync('src/lib/team.ts', 'utf8');
+  assert.ok(team.slice(team.indexOf('export async function setActive')).includes('revokeCoachSessions'), 'setActive revokes on deactivation');
 });
 
 test('first start: ADMIN_EMAIL creates the first coach when none exists', { skip }, async () => {

@@ -2,12 +2,13 @@
 import { headers } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { revalidatePath } from 'next/cache';
-import { inviteCoach, requestLogin, requireCoach, signInCoach } from '@/lib/auth';
+import { inviteCoach, requestLogin, signInCoach } from '@/lib/auth';
 import { closeCoachSession, openCoachSession } from '@/lib/session-cookies';
 import { revokeCoachSessions } from '@/lib/sessions';
-import { can, gateCandidate, type Member } from '@/lib/authz';
+import { can, gate, gateCandidate, type Member } from '@/lib/authz';
+import { setActive, setRoles } from '@/lib/team';
 import { assignCandidate } from '@/lib/assign';
-import type { Permission } from '@/lib/permissions';
+import { isRole, type Permission, type Role } from '@/lib/permissions';
 import { all, get, insert, run, setSetting, STATUSES, tx, type SettingKey } from '@/lib/db';
 import { changeCandidateEmail, getCandidate, getRefs, getTracks, markUpdated, setStatus, type Candidate, type Coach } from '@/lib/data';
 import { healStuck, regenerateTracks } from '@/lib/diagnostic';
@@ -92,6 +93,13 @@ const cpath = (id: number, tab = '') => `/admin/candidates/${id}${TABS.includes(
 async function onCandidate(p: Permission, id: number): Promise<Member> {
   const m = await gateCandidate(p, id);
   if (!m) return back('/admin/candidates', 'Candidate introuvable', true);
+  return m;
+}
+
+/** The first step of every action reserved to a permission that is not about one candidate: refused → « Introuvable » on the home page. */
+async function allowed(p: Permission): Promise<Member> {
+  const m = await gate(p);
+  if (!m) return back('/admin', 'Introuvable', true);
   return m;
 }
 
@@ -335,7 +343,7 @@ export async function deleteCandidateAction(f: FormData) {
 const safePoster = (v: string) => (/^(\/[\w\-./]+|https:\/\/\S+)$/.test(v) ? v : null);
 
 export async function saveEventAction(f: FormData) {
-  await requireCoach();
+  await allowed('events.manage');
   const nz = (k: string) => str(f, k) || null;
   const id = num(f, 'id');
   const title = str(f, 'title');
@@ -380,31 +388,47 @@ async function eventContext(f: FormData) {
 
 // ---- coaches -----------------------------------------------------------------------
 export async function inviteCoachAction(f: FormData) {
-  const me = await requireCoach();
+  const me = await allowed('team.invite');
   const email = str(f, 'email').toLowerCase();
   const name = str(f, 'name');
   if (!name || !isEmail(email)) return back('/admin/coaches', 'Nom et email valides requis', true);
+  const roles = rolesOf(f);
+  if (!roles.length) return back('/admin/coaches', 'Coche au moins un rôle.', true);
   if (await get('SELECT 1 FROM coaches WHERE email=?', email)) return back('/admin/coaches', 'Cet email est déjà enregistré', true);
-  const newId = await insert('INSERT INTO coaches (name,email,whatsapp) VALUES (?,?,?)', name, email, str(f, 'whatsapp') || null);
+  // the person and her roles together: nobody exists without the roles chosen for her
+  const newId = await tx(async () => {
+    const id = await insert('INSERT INTO coaches (name,email,whatsapp) VALUES (?,?,?)', name, email, str(f, 'whatsapp') || null);
+    for (const role of roles) await run('INSERT INTO team_roles (coach_id, role, granted_by) VALUES (?, ?, ?)', id, role, me.id);
+    return id;
+  });
   const coach = (await get<Coach>('SELECT * FROM coaches WHERE id=?', newId))!;
   const sent = await inviteCoach(coach, me.name);
   if (sent === 'sent') return back('/admin/coaches', `Invitation envoyée à ${email}`);
   const why = sent === 'failed' ? 'l’envoi a échoué. La connexion reste possible depuis la page de connexion, avec son email' : 'l’envoi d’emails n’est pas configuré';
   return back('/admin/coaches', `${name} figure dans l’équipe, mais l’email d’invitation n’est pas parti (détail dans la page Emails) : ${why}.`, true);
 }
+/** The roles ticked in a form (`role_admin`, `role_coach` = '1'). */
+const rolesOf = (f: FormData): Role[] => (['admin', 'coach'] as const).filter((r) => isRole(r) && f.get(`role_${r}`) === '1');
 export async function toggleCoachAction(f: FormData) {
-  const me = await requireCoach();
+  const me = await allowed('team.toggle');
   const id = num(f, 'id');
-  if (id === me.id) return back('/admin/coaches', 'Tu ne peux pas désactiver ton propre accès', true);
-  await run('UPDATE coaches SET active = 1 - active WHERE id=?', id);
-  if (!(await get('SELECT 1 FROM coaches WHERE id=? AND active=1', id))) await revokeCoachSessions(id); // deactivated: signed out at once
+  const row = await get<{ active: number }>('SELECT active FROM coaches WHERE id=?', id);
+  if (!row) return back('/admin/coaches', 'Introuvable', true);
+  const r = await setActive(me.id, id, row.active !== 1);
+  if (!r.ok) return back('/admin/coaches', r.msg, true);
   return back('/admin/coaches', 'Accès mis à jour');
+}
+export async function setRolesAction(f: FormData) {
+  const me = await allowed('roles.assign');
+  const r = await setRoles(me.id, num(f, 'id'), rolesOf(f));
+  if (!r.ok) return back('/admin/coaches', r.msg, true);
+  return back('/admin/coaches', 'Rôles mis à jour');
 }
 
 // ---- settings ----------------------------------------------------------------------
 const CALENDAR_DAYS: [SettingKey, string][] = [['internal_deadline', 'La date limite interne'], ['interest_deadline', 'La date limite des intérêts'], ['rehearsal_date', 'Le jour de répétition']];
 export async function saveSettingsAction(f: FormData) {
-  await requireCoach();
+  await allowed('settings.manage');
   // a date is a real day or empty: nothing is saved when one cannot be read
   for (const [k, label] of CALENDAR_DAYS) if (str(f, k) && !isoOrNull(str(f, k))) return back('/admin/settings', `${label} n’est pas une date valide (AAAA-MM-JJ). Rien n’a été enregistré.`, true);
   const keys: SettingKey[] = ['notification_email', 'internal_deadline', 'interest_deadline', 'rehearsal_date', 'rehearsal_info', 'reminder_first_hours', 'reminder_interval_hours', 'reminder_max', 'domains', 'angles', 'topic_focus'];
@@ -417,7 +441,7 @@ export async function saveSettingsAction(f: FormData) {
 
 // ---- email domain rules ------------------------------------------------------------
 export async function saveDomainRuleAction(f: FormData) {
-  const me = await requireCoach();
+  const me = await allowed('domains.manage');
   if (!str(f, 'domain')) return back('/admin/settings', 'Indique un domaine (par exemple exemple.org).', true);
   const domain = normaliseRuleDomain(str(f, 'domain'));
   if (!domain) return back('/admin/settings', `« ${str(f, 'domain').slice(0, 80)} » n’est pas un nom de domaine valide (par exemple exemple.org).`, true);
@@ -429,7 +453,7 @@ export async function saveDomainRuleAction(f: FormData) {
   return back('/admin/settings', `Règle enregistrée : ${domain} (${kind === 'allow' ? 'autorisé' : 'bloqué'}).`);
 }
 export async function deleteDomainRuleAction(f: FormData) {
-  await requireCoach();
+  await allowed('domains.manage');
   const id = num(f, 'id');
   if (Number.isInteger(id) && id > 0) await run('DELETE FROM email_domain_rules WHERE id = $1', id);
   clearDomainRulesCache();
@@ -439,7 +463,7 @@ export async function deleteDomainRuleAction(f: FormData) {
 
 /** Finishes the dossiers left « done » without an end date (the former two-step finish): same steps as the last screen, mails included. */
 export async function recoverStuckAction() {
-  await requireCoach();
+  await allowed('settings.manage');
   const rows = await all<Candidate>(`SELECT * FROM candidates WHERE current_screen='done' AND completed_at IS NULL ORDER BY id`);
   let finished = 0;
   for (const c of rows) {
@@ -553,14 +577,14 @@ const ARTICLE_FIELDS = ['title_fr', 'title_en', 'lead_fr', 'lead_en', 'body_fr',
 const longText = (f: FormData, k: string) => String(f.get(k) ?? '').replace(/\r\n?/g, '\n').trim();
 
 export async function createArticleAction(f: FormData) {
-  await requireCoach();
+  await allowed('articles.manage');
   const id = await createArticle(str(f, 'source_lang') === 'en' ? 'en' : 'fr');
   redirect(apath(id));
 }
 
 /** Both languages and the captions of its images, as typed (a proposed translation is saved only here, after she read it). */
 export async function saveArticleAction(f: FormData) {
-  await requireCoach();
+  await allowed('articles.manage');
   const id = num(f, 'id');
   const fields = Object.fromEntries(ARTICLE_FIELDS.map((k) => [k, k.startsWith('title') ? oneLine(str(f, k)) : longText(f, k)])) as ArticleFields;
   const r = await saveArticle(id, fields);
@@ -573,7 +597,7 @@ export async function saveArticleAction(f: FormData) {
 }
 
 export async function publishArticleAction(f: FormData) {
-  await requireCoach();
+  await allowed('articles.manage');
   const id = num(f, 'id');
   const on = str(f, 'on') === '1';
   const r = await setPublished(id, on);
@@ -583,7 +607,7 @@ export async function publishArticleAction(f: FormData) {
 }
 
 export async function deleteArticleAction(f: FormData) {
-  await requireCoach();
+  await allowed('articles.manage');
   const id = num(f, 'id');
   if (str(f, 'confirm') !== 'SUPPRIMER') return back(apath(id), 'Tape SUPPRIMER pour confirmer', true);
   await deleteArticle(id);
@@ -593,7 +617,7 @@ export async function deleteArticleAction(f: FormData) {
 
 /** An image of the article: make it the cover, take the cover off, or delete it (its file too). */
 export async function articlePhotoAction(f: FormData) {
-  await requireCoach();
+  await allowed('articles.manage');
   const id = num(f, 'id');
   const photoId = num(f, 'photo_id');
   if (!(await articlePhotos(id)).some((p) => p.id === photoId)) return reply(f, apath(id), 'Image introuvable', true);
@@ -621,7 +645,7 @@ const TRANSLATE_MESSAGE: Record<string, string> = {
  * Nothing is saved here: the coach reads, corrects, then saves.
  */
 export async function translateArticleAction(f: FormData): Promise<{ ok: true; translation: Translation; warnings: string[] } | { ok: false; msg: string }> {
-  const coach = await requireCoach();
+  const coach = await allowed('articles.manage');
   const a = await getArticle(num(f, 'id'));
   if (!a) return { ok: false, msg: 'Article introuvable.' };
   const provider: AiProvider = str(f, 'provider') === 'openai' ? 'openai' : 'claude';

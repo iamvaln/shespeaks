@@ -1,0 +1,141 @@
+// The admin-only server actions (events, team, roles, settings, domain rules, stuck dossiers, articles) against a real Postgres: a coach
+// alone is refused before anything is written; the team actions go through the team rules. Signs members in through the test bench (next-stub.mjs). Run: npm run test:db
+import { test, before, after, beforeEach } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import postgres from 'postgres';
+import './next-stub.mjs';
+import { resolveDatabaseUrl } from '../../src/lib/env.ts';
+
+const adminUrl = resolveDatabaseUrl(process.env);
+const skip = adminUrl ? false : 'DATABASE_URL not set';
+const admin = adminUrl ? postgres(adminUrl, { max: 1, onnotice: () => {} }) : null;
+let dbName = '';
+let dataDir = '';
+let actions;
+let sessions;
+let COACH_COOKIE;
+let raw;
+let C, D, A; // a coach alone, another coach alone, an admin who is also a coach
+
+const urlFor = (db) => { const u = new URL(adminUrl.replace(/^postgres(ql)?:/, 'http:')); u.pathname = `/${db}`; u.search = ''; return u.toString().replace(/^http:/, 'postgres:'); };
+
+before(async () => {
+  if (!admin) return;
+  dbName = `ss_actadm_${crypto.randomBytes(4).toString('hex')}`;
+  await admin.unsafe(`create database ${dbName}`);
+  const url = urlFor(dbName);
+  const r = spawnSync('node', ['--experimental-strip-types', '--no-warnings', 'scripts/db.mjs', 'migrate'], { encoding: 'utf8', env: { PATH: process.env.PATH, HOME: process.env.HOME, DATABASE_URL: url } });
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ss-actadm-'));
+  process.env.DATABASE_URL = url;
+  process.env.DATA_DIR = dataDir;
+  delete process.env.SUPABASE_URL;
+  delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+  // never a real provider: emails are only recorded, and no AI service can be reached
+  delete process.env.RESEND_API_KEY;
+  delete process.env.ANTHROPIC_API_KEY;
+  delete process.env.OPENAI_API_KEY;
+  actions = await import('../../src/app/admin/actions.ts');
+  sessions = await import('../../src/lib/sessions.ts');
+  ({ COACH_COOKIE } = await import('../../src/lib/session-cookies.ts'));
+  raw = postgres(url, { max: 2, onnotice: () => {} });
+  C = await member('Coach C', ['coach']);
+  D = await member('Coach D', ['coach']);
+  A = await member('Admin A', ['admin', 'coach']);
+});
+after(async () => {
+  if (!admin) return;
+  await raw?.end();
+  const db = await import('../../src/lib/db.ts');
+  await db.sql().end();
+  await admin.unsafe(`drop database if exists ${dbName} with (force)`);
+  await admin.end();
+  fs.rmSync(dataDir, { recursive: true, force: true });
+});
+beforeEach(() => { globalThis.__ssCookies = {}; });
+
+async function member(name, roles) {
+  const email = `${name.toLowerCase().replace(/\s+/g, '-')}-${crypto.randomBytes(3).toString('hex')}@example.org`;
+  const [{ id }] = await raw`insert into coaches (name, email) values (${name}, ${email}) returning id`;
+  for (const role of roles) await raw`insert into team_roles (coach_id, role) values (${id}, ${role})`;
+  return id;
+}
+const signIn = async (coachId) => { globalThis.__ssCookies[COACH_COOKIE] = await sessions.createSession({ subject: 'coach', coachId }); };
+const form = (fields) => { const f = new FormData(); for (const [k, v] of Object.entries(fields)) f.append(k, String(v)); return f; };
+const rolesOf = async (id) => (await raw`select role from team_roles where coach_id=${id} order by role`).map((r) => r.role);
+
+const TABLES = ['devfest_events', 'coaches', 'team_roles', 'settings', 'email_domain_rules', 'articles'];
+const snapshot = async () => {
+  const out = {};
+  for (const t of TABLES) out[t] = JSON.stringify(await raw.unsafe(`select * from ${t} x order by x::text`));
+  return out;
+};
+const NOT_FOUND = 'redirect /admin?err=Introuvable';
+
+test('a coach alone is refused by every admin-only action, and nothing is written', { skip }, async () => {
+  await signIn(C);
+  const calls = [
+    ['saveEventAction', { title: 'Nouveau', name: 'Nouveau' }],
+    ['inviteCoachAction', { name: 'Zoé', email: 'zoe@example.org', role_coach: '1' }],
+    ['toggleCoachAction', { id: D }],
+    ['setRolesAction', { id: D, role_admin: '1', role_coach: '1' }],
+    ['saveSettingsAction', { notification_email: 'x@example.org' }],
+    ['recoverStuckAction', {}],
+    ['saveDomainRuleAction', { domain: 'bad.org', kind: 'block' }],
+    ['deleteDomainRuleAction', { id: 1 }],
+    ['createArticleAction', {}],
+    ['saveArticleAction', { id: 1, title_fr: 'x' }],
+    ['publishArticleAction', { id: 1, on: '1' }],
+    ['deleteArticleAction', { id: 1, confirm: 'SUPPRIMER' }],
+    ['articlePhotoAction', { id: 1, photo_id: 1, op: 'delete' }],
+    ['translateArticleAction', { id: 1 }],
+  ];
+  const before = await snapshot();
+  for (const [name, fields] of calls) {
+    await assert.rejects(() => actions[name](form(fields)), (e) => { assert.equal(e.message, NOT_FOUND, name); return true; });
+  }
+  assert.deepEqual(await snapshot(), before);
+});
+
+test('an admin invites with the roles ticked, recorded as given by her; none ticked creates nobody', { skip }, async () => {
+  await signIn(A);
+  await assert.rejects(() => actions.inviteCoachAction(form({ name: 'Nul', email: 'nul@example.org' })), (e) => { assert.equal(e.message, 'redirect /admin/coaches?err=Coche%20au%20moins%20un%20r%C3%B4le.'); return true; });
+  assert.equal((await raw`select 1 from coaches where email='nul@example.org'`).length, 0);
+  await assert.rejects(() => actions.inviteCoachAction(form({ name: 'Ada', email: 'ada@example.org', role_admin: '1' })), /redirect \/admin\/coaches/);
+  const [{ id }] = await raw`select id from coaches where email='ada@example.org'`;
+  assert.deepEqual(await rolesOf(id), ['admin']);
+  const [g] = await raw`select granted_by from team_roles where coach_id=${id}`;
+  assert.equal(g.granted_by, A);
+});
+
+test('setRolesAction changes roles, and refuses to remove the last admin', { skip }, async () => {
+  await raw`delete from team_roles where role='admin' and coach_id <> ${A}`;
+  await signIn(A);
+  await assert.rejects(() => actions.setRolesAction(form({ id: C, role_admin: '1', role_coach: '1' })), (e) => { assert.equal(e.message, 'redirect /admin/coaches?msg=R%C3%B4les%20mis%20%C3%A0%20jour'); return true; });
+  assert.deepEqual(await rolesOf(C), ['admin', 'coach']);
+  await raw`delete from team_roles where coach_id=${C} and role='admin'`;
+  const r = await (await import('../../src/lib/team.ts')).setRoles(A, A, ['admin']);
+  assert.equal(r.ok, true);
+  await assert.rejects(() => actions.setRolesAction(form({ id: A, role_coach: '1' })), (e) => {
+    assert.match(e.message, /^redirect \/admin\/coaches\?err=/);
+    return true;
+  });
+  assert.ok((await rolesOf(A)).includes('admin'), 'the last admin keeps her role');
+  await raw`insert into team_roles (coach_id, role) values (${A}, 'coach') on conflict do nothing`;
+});
+
+test('toggleCoachAction: not oneself; a coach is deactivated and her candidates become unassigned', { skip }, async () => {
+  await signIn(A);
+  await assert.rejects(() => actions.toggleCoachAction(form({ id: A })), (e) => { assert.equal(e.message, 'redirect /admin/coaches?err=Tu%20ne%20peux%20pas%20d%C3%A9sactiver%20ton%20propre%20acc%C3%A8s'); return true; });
+  const [{ id: cand }] = await raw`insert into candidates (name, email, locale, city, branch, coach_id) values ('Cand', 'cand-t@example.org', 'fr', 'yaounde', 'A', ${D}) returning id`;
+  await assert.rejects(() => actions.toggleCoachAction(form({ id: D })), (e) => { assert.equal(e.message, 'redirect /admin/coaches?msg=Acc%C3%A8s%20mis%20%C3%A0%20jour'); return true; });
+  assert.equal((await raw`select active from coaches where id=${D}`)[0].active, 0);
+  assert.equal((await raw`select coach_id from candidates where id=${cand}`)[0].coach_id, null);
+  await assert.rejects(() => actions.toggleCoachAction(form({ id: D })), /msg=/);
+  assert.equal((await raw`select active from coaches where id=${D}`)[0].active, 1);
+});
