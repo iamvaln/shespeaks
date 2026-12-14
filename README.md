@@ -38,6 +38,15 @@ npm test                        # unit tests (pure logic)
 node scripts/smoke.mjs          # API journey for the 4 branches (server must be running, and the form must offer 'douala': a dated, future event, and no past interest deadline. The seed's Douala date is 2026-11-28; CI moves it with: update devfest_events set event_date = to_char(current_date + 60, 'YYYY-MM-DD') where city = 'douala'); add SESSION_SECRET=<the server's secret> to run the coach-space checks too
 ```
 
+To run the smoke test against a local dev server, blank the outside providers when starting it: `next dev` also loads `.env`, and an
+empty variable wins over it, so a local run never sends an email, writes to Supabase or calls a model:
+
+```bash
+RESEND_API_KEY= SUPABASE_URL= SUPABASE_SERVICE_ROLE_KEY= ANTHROPIC_API_KEY= OPENAI_API_KEY= \
+  DATABASE_URL=<local db> SESSION_SECRET=<secret> APP_URL=http://localhost:3005 npx next dev -p 3005
+BASE=http://localhost:3005 SESSION_SECRET=<same secret> DATABASE_URL=<same db> node scripts/smoke.mjs
+```
+
 Without `SUPABASE_URL`, photos are stored in `./data/uploads` (dev only).
 
 Contact checks (first form screen): the email is required everywhere; on the **production deployment only** (`VERCEL_ENV=production`) the WhatsApp number must also be a real mobile number in international format (checked with libphonenumber) and the email's domain must be able to receive mail (MX, then address record; only a definitive "no such domain/record" refuses: a slow DNS never blocks anyone). Previews, CI and local runs accept test numbers and `@example.com`. `STRICT_CONTACT_CHECKS=1` (or `0`) forces the checks on (or off) anywhere. Without `RESEND_API_KEY`, emails are only recorded in Admin → Emails. The first coach logs in at `/admin/login` with an emailed one-time link (in dev without Resend, the link is shown on screen).
@@ -97,13 +106,15 @@ her instead). An active member without any role cannot sign in. Deactivating som
 candidates back « À attribuer ». A new candidate is born unassigned; whoever holds `candidates.assign` chooses her coach in the
 fiche's « Suivi » card. The seed (`ADMIN_EMAIL`) and the first sign-in with `ADMIN_EMAIL` on an empty team make that first member admin and coach.
 
-**How it is enforced:** `src/lib/authz.ts` is the one place that decides. Every server action starts with `gate` / `gateCandidate`,
-every admin page and layout with `pageGate` / `pageGateCandidate` / `currentMember`, every team API route with `currentMember`
-(or the candidate's own session, for her photos; lists and counts are filtered with `scopeOf`). Refusal by default, and never « forbidden »: a page out of reach is a 404, an action
-answers « Candidate introuvable » or « Introuvable », an API route 404, exactly as for something that does not exist. Hiding a button
-is never the check. `tests/authz-guard.test.ts` reads the sources and fails when an action, a page, a layout or a team API route
-reaches data before the check, or when a permission is unused or unknown; the smoke test signs in a coach-only member and checks the
-admin pages and someone else's candidate answer 404.
+**How it is enforced:** `src/lib/authz.ts` is the one place that decides. Every server action starts with `gate` / `gateCandidate`
+and stops on null at once; every admin page with `pageGate` / `pageGateCandidate` (the panel layout alone with `currentMember`, then a
+stop on null); every team API route with `currentMember` and then `can` / `canCandidate` (or the candidate's own session, for her
+photos). Lists and counts are filtered with `scopeOf`. Refusal by default, and never « forbidden »: a page out of reach is a 404, an
+action answers « Candidate introuvable » or « Introuvable », an API route 404, exactly as for something that does not exist. Hiding a
+button is never the check. `tests/authz-guard.test.ts` reads every route of `src/app` and every page, layout, route and `'use server'`
+file of `src/app/admin`, deny by default (a short named list of exceptions: sign-in, candidate routes, cron, health, old links). It
+fails when one reaches data before the check, exports a handler in a form it cannot read, or when a permission is unused or unknown.
+The smoke test signs in a coach-only member and checks the admin pages and someone else's candidate answer 404.
 
 ## Coach login: rate limits
 

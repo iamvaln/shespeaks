@@ -1,5 +1,10 @@
 // End-to-end API smoke test of the candidate journey (all four branches).
 // Usage: BASE=http://localhost:3000 node scripts/smoke.mjs
+// Against a local dev server, start it with the outside providers blanked: `next dev` also loads .env, and an empty variable wins
+// over it, so no email leaves, no photo goes to Supabase and no model is called:
+//   RESEND_API_KEY= SUPABASE_URL= SUPABASE_SERVICE_ROLE_KEY= ANTHROPIC_API_KEY= OPENAI_API_KEY= \
+//     DATABASE_URL=<local db> SESSION_SECRET=<secret> APP_URL=http://localhost:3005 npx next dev -p 3005
+//   BASE=http://localhost:3005 SESSION_SECRET=<same secret> DATABASE_URL=<same db> node scripts/smoke.mjs
 // Precondition: the form must offer the event 'douala' (a dated event still ahead) and applications must not be closed (no past interest deadline).
 import crypto from 'node:crypto';
 const BASE = process.env.BASE || 'http://localhost:3000';
