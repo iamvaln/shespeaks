@@ -41,7 +41,12 @@ after(async () => {
 
 let n = 0;
 const ip = () => `203.0.113.${100 + (n++ % 100)}`;
-const coach = async (email, active = 1) => (await raw.unsafe(`insert into coaches (name, email, active) values ('Coach', '${email}', ${active}) returning id`))[0].id;
+// a team member with the coach role: signing in needs a role (team_roles)
+const coach = async (email, active = 1) => {
+  const { id } = (await raw.unsafe(`insert into coaches (name, email, active) values ('Coach', '${email}', ${active}) returning id`))[0];
+  await raw.unsafe(`insert into team_roles (coach_id, role) values (${id}, 'coach')`);
+  return id;
+};
 const codesFor = (email) => raw.unsafe(`select * from login_codes where purpose='coach' and mailbox='${email}'`);
 
 test('requestLogin for a coach sends a code (no link); the right code opens a coach session and marks the email verified', { skip }, async () => {
