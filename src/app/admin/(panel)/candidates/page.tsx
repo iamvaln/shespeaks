@@ -36,7 +36,7 @@ export default async function Candidates({ searchParams }: { searchParams: Promi
   const me = await requireCoach();
   const raw = await searchParams;
   const sp = { q: one(raw.q), event: one(raw.event), status: one(raw.status), coach: one(raw.coach), start: one(raw.start), mentor: one(raw.mentor), order: one(raw.order), page: one(raw.page), msg: one(raw.msg) };
-  const all = await candidateRows();
+  const all = await candidateRows({ kind: 'all' });
   const coaches = await listCoaches();
   const domainRules = await loadDomainRules(); // once per render: the verdict per row is pure
   const disposable = disposableDomains();

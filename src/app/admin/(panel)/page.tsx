@@ -26,7 +26,7 @@ export default async function Dashboard() {
   const coach = await requireCoach();
   const now = new Date();
   const today = todayIso(now);
-  const [rows, answers, notices] = await Promise.all([candidateRows(), answersToHandle(), recentNotices()]);
+  const [rows, answers, notices] = await Promise.all([candidateRows({ kind: 'all' }), answersToHandle({ kind: 'all' }), recentNotices({ kind: 'all' })]);
   // a notice whose candidate still waits for the coach is shown as « à traiter »
   const coachHand = new Set(rows.filter((r) => r.journey?.waiting === 'coach' || r.message_to_handle).map((r) => r.id));
   const events = await listEvents();

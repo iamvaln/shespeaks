@@ -122,11 +122,11 @@ test('« à traiter » counts unanswered-by-coach answers until the coach sends 
   await raw`insert into subjects (candidate_id, title, abstract) values (${id}, 'T', 'A')`;
   await P.sendSubject(id, 1);
   await raw`update candidates set status = 'sujet_valide' where id = ${id}`; // out of the « intérêt reçu » count (set after the send: sending a subject takes an approved status back)
-  const before = await admin.countToProcess();
+  const before = await admin.countToProcess({ kind: 'all' });
   await P.answerProposal(id, (await state(id)).pending.id, 'changements', null, 'Non');
-  assert.equal(await admin.countToProcess(), before + 1);
+  assert.equal(await admin.countToProcess({ kind: 'all' }), before + 1);
   await P.markHandled(id);
-  assert.equal(await admin.countToProcess(), before);
+  assert.equal(await admin.countToProcess({ kind: 'all' }), before);
 });
 
 test('answersToHandle lists unhandled answers once per candidate, oldest first', { skip }, async () => {
@@ -136,11 +136,11 @@ test('answersToHandle lists unhandled answers once per candidate, oldest first',
   await P.answerProposal(b, (await state(b)).pending.id, 'changements', null, 'Non');
   await new Promise((r) => setTimeout(r, 20));
   await P.answerProposal(a, (await state(a)).pending.id, 'approuvee', null, '');
-  const mine = (await admin.answersToHandle()).filter((x) => x.id === a || x.id === b);
+  const mine = (await admin.answersToHandle({ kind: 'all' })).filter((x) => x.id === a || x.id === b);
   assert.deepEqual(mine.map((x) => [x.id, x.responses]), [[b, ['changements']], [a, ['approuvee']]]);
   assert.ok(mine[0].since);
   await P.markHandled(b);
-  assert.deepEqual((await admin.answersToHandle()).filter((x) => x.id === b), []);
+  assert.deepEqual((await admin.answersToHandle({ kind: 'all' })).filter((x) => x.id === b), []);
 });
 
 test('an unknown candidate is refused with a message, never a foreign-key error', { skip }, async () => {
@@ -610,7 +610,7 @@ test('the list shows where the exchanges stand for each candidate, as her fiche 
   const photoUp = await candidate('C'); await raw`insert into subjects (candidate_id, title, abstract) values (${photoUp}, 'T', 'A')`; await P.sendSubject(photoUp, 1);
   await P.answerProposal(photoUp, (await state(photoUp)).pending.id, 'approuvee', null, '');
   await raw`insert into photos (candidate_id, filename, mime, size, width, height) values (${photoUp}, 'q.jpg', 'image/jpeg', 10, 100, 100)`;
-  const rows = await A.candidateRows();
+  const rows = await A.candidateRows({ kind: 'all' });
   const label = (id) => rows.find((r) => r.id === id)?.journey;
   assert.deepEqual(label(fresh), { label: 'Rien envoyé', waiting: 'coach' });
   assert.deepEqual(label(sent), { label: 'Pistes proposées', waiting: 'candidate' });
@@ -682,8 +682,8 @@ test('the menu figure is the work left: an approval whose photo is already valid
   const admin = await import('../../src/lib/admin-data.ts');
   const id = await candidate('C');
   await raw`insert into subjects (candidate_id, title, abstract) values (${id}, 'T', 'A')`;
-  const base = (await admin.countToProcess()) - 1; // this new interest is counted
-  const counted = async () => (await admin.countToProcess()) === base + 1;
+  const base = (await admin.countToProcess({ kind: 'all' })) - 1; // this new interest is counted
+  const counted = async () => (await admin.countToProcess({ kind: 'all' })) === base + 1;
   assert.equal(await counted(), true, 'new interest, nothing sent: counted');
   await P.sendSubject(id, 1);
   assert.equal(await counted(), false, 'sent: she has the hand');
@@ -706,7 +706,7 @@ test('dashboard notifications: what the coaches were emailed, once per event, th
     ('coach_answer_choisie', 'b@example.org', ${subject}, 'x', 'logged', ${id}, now() at time zone 'utc'),
     ('coach_new_diagnostic', 'a@example.org', ${'Nouvel intérêt ' + id}, 'x', 'logged', ${id}, (now() at time zone 'utc') - interval '20 days'),
     ('candidate_confirmation', 'c@example.org', 'pour elle', 'x', 'logged', ${id}, now() at time zone 'utc')`;
-  const mine = (await admin.recentNotices(50)).filter((n) => n.candidate_id === id);
+  const mine = (await admin.recentNotices({ kind: 'all' }, 50)).filter((n) => n.candidate_id === id);
   assert.deepEqual(mine.map((n) => n.subject), [subject], 'one line for two coaches; older than 14 days and candidate emails left out');
   assert.equal(mine[0].name, 'Test');
 });
@@ -807,22 +807,22 @@ test('messages: under one of her exchanges or on their own; checked; her message
   assert.deepEqual(await M.postMessage({ candidateId: id, author: 'candidate', body: '   ' }), { ok: false, error: 'Écris ton message.' });
   assert.equal((await M.postMessage({ candidateId: id, author: 'candidate', body: 'x'.repeat(2001) })).ok, false);
   assert.deepEqual(await M.postMessage({ candidateId: other, author: 'candidate', proposalId: pid, body: 'pas le mien' }), { ok: false, error: 'Échange introuvable.' });
-  const before = await admin.countToProcess();
+  const before = await admin.countToProcess({ kind: 'all' });
   assert.deepEqual(await M.postMessage({ candidateId: id, author: 'candidate', proposalId: pid, body: 'Je peux changer de format ?' }), { ok: true });
-  assert.equal(await admin.countToProcess(), before + 1, 'her message waits for the coach');
-  assert.ok((await admin.candidateRows()).find((r) => r.id === id).message_to_handle);
+  assert.equal(await admin.countToProcess({ kind: 'all' }), before + 1, 'her message waits for the coach');
+  assert.ok((await admin.candidateRows({ kind: 'all' })).find((r) => r.id === id).message_to_handle);
   assert.equal((await raw`select count(*)::int as n from email_log where candidate_id = ${id} and kind = 'coach_message'`)[0].n >= 1, true, 'the coaches are emailed');
-  assert.ok((await admin.recentNotices(50)).some((n) => n.candidate_id === id && n.kind === 'coach_message'), 'it shows in the dashboard notifications');
+  assert.ok((await admin.recentNotices({ kind: 'all' }, 50)).some((n) => n.candidate_id === id && n.kind === 'coach_message'), 'it shows in the dashboard notifications');
   assert.deepEqual(await M.postMessage({ candidateId: id, author: 'coach', coachId: 1, proposalId: pid, body: 'Oui, bien sûr.' }), { ok: true });
-  assert.equal(await admin.countToProcess(), before, 'answered: no longer waiting');
+  assert.equal(await admin.countToProcess({ kind: 'all' }), before, 'answered: no longer waiting');
   assert.equal((await raw`select count(*)::int as n from email_log where candidate_id = ${id} and kind = 'candidate_message'`)[0].n, 1, 'she is emailed');
   assert.deepEqual(M.threadOf(await M.listMessages(id), pid).map((m) => m.author), ['candidate', 'coach']);
   await M.postMessage({ candidateId: id, author: 'candidate', body: 'Une autre question, hors étape' });
   assert.equal(M.threadOf(await M.listMessages(id), null).length, 1);
   await M.postMessage({ candidateId: id, author: 'coach', coachId: 1, proposalId: pid, body: 'Encore sur le sujet' });
-  assert.equal(await admin.countToProcess(), before + 1, 'an answer under the exchange leaves her message on its own waiting');
+  assert.equal(await admin.countToProcess({ kind: 'all' }), before + 1, 'an answer under the exchange leaves her message on its own waiting');
   await P.markHandled(id);
-  assert.equal(await admin.countToProcess(), before, '« Marquer comme traité » covers her messages');
+  assert.equal(await admin.countToProcess({ kind: 'all' }), before, '« Marquer comme traité » covers her messages');
   let limited = false;
   for (let k = 0; k < 12 && !limited; k++) limited = !(await M.postMessage({ candidateId: id, author: 'candidate', body: `m${k}` })).ok;
   assert.ok(limited, 'a candidate cannot flood the coaches');

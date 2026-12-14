@@ -114,7 +114,7 @@ test('the admin list knows her « marraine » answer and whether her event asks 
   const yes = await upToDiag2('iwd');
   const old = await upToDiag2('devfest');
   await raw`delete from answers where candidate_id = ${old.id} and code = 'T5'`; // a dossier from before the question
-  const rows = await adminData.candidateRows();
+  const rows = await adminData.candidateRows({ kind: 'all' });
   const y = rows.find((r) => r.id === yes.id);
   const o = rows.find((r) => r.id === old.id);
   assert.equal(y.mentor, 'oui');

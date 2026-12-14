@@ -9,7 +9,7 @@ export const dynamic = 'force-dynamic';
 
 export default async function PanelLayout({ children }: { children: React.ReactNode }) {
   const coach = await requireCoach();
-  const toProcess = await countToProcess();
+  const toProcess = await countToProcess({ kind: 'all' });
   return (
     <AdminShell
       toProcess={toProcess}
