@@ -2,19 +2,20 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { get } from '@/lib/db';
 import type { Photo } from '@/lib/data';
 import { getCandidateFromSession } from '@/lib/session-cookies';
-import { getSessionCoach } from '@/lib/auth';
+import { canCandidate, currentMember } from '@/lib/authz';
 import { getObject, signedReadUrl, storageMode } from '@/lib/storage';
 
 export const dynamic = 'force-dynamic';
 
-// Photos are personal data: only the owner (cookie) or a signed-in coach can read them.
+// Photos are personal data: only the owner (cookie) or a team member who may view that candidate can read them; anyone else gets a 404.
 export async function GET(_req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
   const { id } = await ctx.params;
-  const photo = await get<Photo>('SELECT * FROM photos WHERE id=?', Number(id));
-  if (!photo) return new NextResponse('Not found', { status: 404 });
   const owner = await getCandidateFromSession();
-  const allowed = owner?.id === photo.candidate_id || !!(await getSessionCoach());
-  if (!allowed) return new NextResponse('Forbidden', { status: 403 });
+  const m = owner ? null : await currentMember();
+  const n = Number(id);
+  const photo = Number.isInteger(n) && n > 0 && n <= 2147483647 ? await get<Photo>('SELECT * FROM photos WHERE id=?', n) : undefined;
+  const allowed = !!photo && (owner ? owner.id === photo.candidate_id : !!m && (await canCandidate(m, 'candidates.view', photo.candidate_id)));
+  if (!photo || !allowed) return new NextResponse('Not found', { status: 404 });
   if (storageMode() === 'supabase') {
     // Bytes never pass through the function (Vercel's 4.5 MB response cap): redirect to a short-lived signed URL.
     const url = await signedReadUrl(photo.filename, 300);

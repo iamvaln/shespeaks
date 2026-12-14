@@ -2,7 +2,7 @@ import Link from 'next/link';
 import type { Metadata } from 'next';
 import { notFound, permanentRedirect } from 'next/navigation';
 import { getLocale } from '@/lib/locale';
-import { getSessionCoach } from '@/lib/auth';
+import { can, currentMember } from '@/lib/authz';
 import { fmtDate, t } from '@/lib/i18n';
 import { articleForPage } from '@/lib/articles';
 import { articleShareMeta, langParam } from '@/lib/article-rules';
@@ -24,7 +24,8 @@ async function load({ params, searchParams }: Props) {
   const asked = langParam(sp.lang);
   const pageLang = asked ?? (await getLocale());
   const id = talkIdFromSlug(slug);
-  const coach = id ? !!(await getSessionCoach()) : false;
+  const m = id ? await currentMember() : null;
+  const coach = !!m && can(m, 'articles.manage');
   const article = id ? await articleForPage(id, pageLang, coach) : null;
   return { slug, asked, pageLang, article };
 }

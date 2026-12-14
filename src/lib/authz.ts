@@ -67,7 +67,7 @@ async function signedIn(): Promise<Member> {
   return m;
 }
 
-/** Server actions and route handlers: no member → the login page; refused → null (the caller answers « Introuvable »). */
+/** Server actions only: no member → the login page; refused → null (the caller answers « Introuvable »). Team API routes do not use gate(): they call currentMember() and answer 403/404 themselves. */
 export async function gate(p: Permission): Promise<Member | null> {
   const m = await signedIn();
   return can(m, p) ? m : null;
