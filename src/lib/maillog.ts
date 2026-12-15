@@ -1,4 +1,5 @@
 // What the email log keeps of a message. Pure, so it can be tested without the mail provider or the database.
+import { declaredPreprod } from './env.ts';
 
 const CODE_KINDS = new Set(['candidate_code', 'coach_code']);
 const maskCodes = (s: string) => s.replace(/\d{6}/g, '••••••');
@@ -13,10 +14,11 @@ export const logText = (m: { kind: string; text: string }): string =>
 export const logSubject = (m: { kind: string; subject: string }): string => (CODE_KINDS.has(m.kind) ? maskCodes(m.subject) : m.subject);
 
 /**
- * What the server prints for an email that is not sent (no mail provider). Preprod, CI and local development read the login code there
- * (subject and text as written). The VPS production stack (DEPLOY_ENV=production) never prints the content: only the kind and the address.
+ * What the server prints for an email that is not sent (no mail provider). Local development (`next dev`) and a stack that says it is
+ * preprod (DEPLOY_ENV=preprod) read the login code there (subject and text as written). Any other production build never prints the
+ * content, only the kind and the address: an unset or mistyped DEPLOY_ENV hides it too.
  */
 export const consoleLine = (m: { kind: string; to: string; subject: string; text: string }, env: Record<string, string | undefined>): string =>
-  env.DEPLOY_ENV === 'production'
+  env.NODE_ENV === 'production' && !declaredPreprod(env)
     ? `[mail:logged] ${m.kind} → ${m.to} (contenu non affiché en production)`
     : `[mail:logged] ${m.kind} → ${m.to}\n  ${m.subject}\n  ${logText(m).split('\n').join('\n  ')}`;

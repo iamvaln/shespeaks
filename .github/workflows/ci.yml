@@ -68,6 +68,7 @@ jobs:
       - name: Environment check (production rules)
         run: npm run check:env
         env:
+          DEPLOY_ENV: preprod # no mail provider in CI: only a declared preprod may run without one
           APP_URL: https://ci.example.com
           SESSION_SECRET: ci-session-secret-0123456789abcdef
           CRON_SECRET: ci-cron-secret-0123456789abcdef
@@ -82,6 +83,7 @@ jobs:
           for i in $(seq 1 30); do curl -sf http://localhost:3000/ > /dev/null && exit 0; sleep 1; done
           echo "server did not come up"; cat server.log; exit 1
         env:
+          DEPLOY_ENV: preprod
           APP_URL: https://ci.example.com
           SESSION_SECRET: ci-session-secret-0123456789abcdef
           CRON_SECRET: ci-cron-secret-0123456789abcdef

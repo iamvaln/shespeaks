@@ -29,14 +29,18 @@ test('email log: login codes are masked in subject and text, for candidates and 
 
 test('console line of an email that is not sent: never its content on the production stack', () => {
   const m = { kind: 'coach_code', to: 'a@example.org', subject: 'Ton code SheSpeaks : 123456', text: 'Ton code : 123456' };
-  const prod = consoleLine(m, { DEPLOY_ENV: 'production' });
+  const prod = consoleLine(m, { NODE_ENV: 'production', DEPLOY_ENV: 'production' });
   assert.ok(!/\d{6}/.test(prod), prod);
   assert.ok(!prod.includes('Ton code'), prod);
   assert.match(prod, /coach_code → a@example\.org/);
-  const welcome = consoleLine({ kind: 'candidate_welcome', to: 'b@example.org', subject: 'Bienvenue Awa', text: 'Bonjour Awa' }, { DEPLOY_ENV: 'production' });
+  const welcome = consoleLine({ kind: 'candidate_welcome', to: 'b@example.org', subject: 'Bienvenue Awa', text: 'Bonjour Awa' }, { NODE_ENV: 'production', DEPLOY_ENV: 'production' });
   assert.ok(!welcome.includes('Awa'), welcome);
-  // Preprod, CI and local development read the code there, as before.
-  const pre = consoleLine(m, { DEPLOY_ENV: 'preprod' });
-  assert.ok(pre.includes('123456') && pre.startsWith('[mail:logged] coach_code → a@example.org'), pre);
-  assert.ok(consoleLine(m, {}).includes('123456'));
+  // Fail closed: a production build whose DEPLOY_ENV is missing or mistyped hides the content too.
+  for (const DEPLOY_ENV of [undefined, '', 'prod', 'Production', 'staging'])
+    assert.ok(!/\d{6}/.test(consoleLine(m, { NODE_ENV: 'production', DEPLOY_ENV })), String(DEPLOY_ENV));
+  // Preprod (also CI) and local development read the code there, as before.
+  for (const DEPLOY_ENV of ['preprod', ' Preprod '])
+    assert.ok(consoleLine(m, { NODE_ENV: 'production', DEPLOY_ENV }).includes('123456'), DEPLOY_ENV);
+  const dev = consoleLine(m, { NODE_ENV: 'development' });
+  assert.ok(dev.includes('123456') && dev.startsWith('[mail:logged] coach_code → a@example.org'), dev);
 });
