@@ -100,8 +100,8 @@ test('the variables from the real Vercel project: the two secrets are missing, t
     SUPABASE_URL: 'https://abc.supabase.co', SUPABASE_SERVICE_ROLE_KEY: 'eyJ.service', ADMIN_EMAIL: 'v@example.com', ADMIN_NAME: 'V',
     RESEND_API_KEY: 're_abc123', MAIL_FROM: 'SheSpeaks <no-reply@example.com>',
   };
-  assert.deepEqual(names(vercelProject).sort(), ['error:CRON_SECRET', 'error:SESSION_SECRET', 'warn:ANTHROPIC_API_KEY', 'warn:APP_URL']);
-  const complete = { ...vercelProject, SESSION_SECRET: 'a'.repeat(32), CRON_SECRET: 'b'.repeat(32), APP_URL: 'https://shespeaks.org' };
+  assert.deepEqual(names(vercelProject).sort(), ['error:CRON_SECRET', 'error:SESSION_SECRET', 'error:VIGIE_URL+VIGIE_API_KEY', 'warn:ANTHROPIC_API_KEY', 'warn:APP_URL']);
+  const complete = { ...vercelProject, SESSION_SECRET: 'a'.repeat(32), CRON_SECRET: 'b'.repeat(32), APP_URL: 'https://shespeaks.org', VIGIE_URL: 'https://vigie.example.org', VIGIE_API_KEY: 'vk_123' };
   assert.deepEqual(names(complete), ['warn:ANTHROPIC_API_KEY'], 'without the key the AI suggestions are simply off');
   assert.deepEqual(names({ ...complete, ANTHROPIC_API_KEY: 'sk-ant-api03-abcdef' }), []);
   assert.deepEqual(names({ ...complete, ANTHROPIC_API_KEY: 'abcdef' }), ['warn:ANTHROPIC_API_KEY'], 'a key that does not look like Anthropic\'s');
@@ -148,6 +148,10 @@ test('vigie: required for the VPS deployments, optional elsewhere', () => {
   assert.equal(only({ ...good, VIGIE_API_KEY: vigie.VIGIE_API_KEY }).at(0)?.level, 'error');
   assert.equal(only({ VIGIE_API_KEY: vigie.VIGIE_API_KEY }, false).at(0)?.level, 'error');
   assert.equal(only({ ...good, ...vigie, VIGIE_URL: 'http://vigie.example.org' }).at(0)?.level, 'error');
+  const onVercel = only({ ...good, VERCEL_ENV: 'production' });
+  assert.equal(onVercel.length, 1);
+  assert.equal(onVercel[0].level, 'error');
+  assert.deepEqual(only({ ...good, VERCEL_ENV: 'preview' }), []);
   assert.deepEqual(only({ ...good }), []);
   assert.deepEqual(only({}, false), []);
 });

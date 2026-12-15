@@ -70,7 +70,8 @@ test('reads a 200', async () => {
   for (const phone of [undefined, { line_type: 7, country: 'CM' }]) {
     fake(() => json(200, { ...ok200, phone }));
     const r = await checkContact({ email: 'a@b.cm' });
-    assert.ok(r.ok && !('lineType' in r) || (r.ok && r.lineType === undefined));
+    assert.ok(r.ok);
+    assert.equal('lineType' in r, false);
   }
 });
 
@@ -79,6 +80,13 @@ test('unexpected 200 body is a failure', async () => {
     fake(() => json(200, body));
     assert.deepEqual(await checkContact({ email: 'a@b.cm' }), { ok: false, reason: 'bad_body' });
   }
+  const r0 = ok200.reasons[0];
+  for (const bad of [null, 'x', { ...r0, code: '' }, { ...r0, code: 3 }, { ...r0, field: 'phone_number' }, { ...r0, field: undefined }, { ...r0, severity: 'allow' }, { ...r0, severity: undefined }, { ...r0, detail: 5 }, { ...r0, detail: 'x'.repeat(321) }]) {
+    fake(() => json(200, { ...ok200, reasons: [r0, bad] }));
+    assert.deepEqual(await checkContact({ email: 'a@b.cm' }), { ok: false, reason: 'bad_body' });
+  }
+  fake(() => json(200, { ...ok200, reasons: [{ ...r0, detail: 'x'.repeat(320) }, { code: 'email_invalid_syntax', field: 'email', severity: 'block' }] }));
+  assert.equal((await checkContact({ email: 'a@b.cm' })).ok, true);
   fake(() => new Response('<html>', { status: 200 }));
   assert.deepEqual(await checkContact({ email: 'a@b.cm' }), { ok: false, reason: 'bad_body' });
 });
@@ -106,6 +114,9 @@ test('logs', async () => {
   for (const status of [429, 500]) assert.deepEqual((await run(() => new Response('{}', { status }))).map((l) => l.level), ['warn']);
   assert.deepEqual((await run(() => { throw new DOMException('t', 'TimeoutError'); })).map((l) => l.level), ['warn']);
   assert.deepEqual((await run(() => { throw new TypeError(`fetch failed a@b.cm ${KEY}`); })).map((l) => l.level), ['warn']);
+  const bad = await run(() => json(200, { verdict: 'maybe' }));
+  assert.deepEqual(bad.map((l) => l.level), ['warn']);
+  assert.match(bad[0].text, /^vigie: \/v1\/check 200$/);
   const all = (await run(() => new Response('{}', { status: 401 }))).map((l) => l.text).join('\n');
   for (const s of secrets) assert.ok(!all.includes(s), s);
   assert.match(all, /vigie: \/v1\/check 401/);

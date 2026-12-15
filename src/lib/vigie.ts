@@ -11,7 +11,6 @@ export type VigieCheck =
   | { ok: false; reason: 'disabled' | 'timeout' | 'network' | 'http' | 'bad_body'; status?: number };
 
 const TIMEOUT_MS = 5000;
-const VERDICTS = ['allow', 'review', 'block'];
 
 type Env = Record<string, string | undefined>;
 let fetcher: typeof fetch | null = null;
@@ -71,14 +70,42 @@ export async function checkContact(i: { email?: string; phone?: string; ip?: str
   const { res } = out;
   if (!res.ok) { logStatus('/v1/check', res.status); return { ok: false, reason: 'http', status: res.status }; }
 
-  let data: any;
+  let data: unknown;
   try { data = await res.json(); } catch { data = null; }
-  if (!data || typeof data.check_id !== 'string' || !VERDICTS.includes(data.verdict) || !Array.isArray(data.reasons)) {
-    console.warn('vigie: /v1/check réponse illisible');
+  const body200 = readCheck(data);
+  if (!body200) {
+    logStatus('/v1/check', res.status);
     return { ok: false, reason: 'bad_body' };
   }
-  const lineType = typeof data.phone?.line_type === 'string' ? data.phone.line_type : undefined;
-  return { ok: true, checkId: data.check_id, verdict: data.verdict, reasons: data.reasons, ...(lineType ? { lineType } : {}) };
+  return { ok: true, ...body200 };
+}
+
+const FIELDS = ['email', 'phone', 'ip', 'username', 'display_name'];
+const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+
+function readReason(r: unknown): VigieReason | null {
+  if (!isObject(r)) return null;
+  const { code, field, severity, detail } = r;
+  if (typeof code !== 'string' || !code) return null;
+  if (typeof field !== 'string' || !FIELDS.includes(field)) return null;
+  if (severity !== 'block' && severity !== 'review') return null;
+  if (detail !== undefined && (typeof detail !== 'string' || detail.length > 320)) return null;
+  return { code, field: field as VigieField, severity, ...(detail === undefined ? {} : { detail }) };
+}
+
+/** A 2xx body is valid only if every reason is well formed: dropping one (a block, say) would turn a refusal into an acceptance. */
+function readCheck(data: unknown): { checkId: string; verdict: 'allow' | 'review' | 'block'; reasons: VigieReason[]; lineType?: string } | null {
+  if (!isObject(data) || typeof data.check_id !== 'string' || !Array.isArray(data.reasons)) return null;
+  const verdict = data.verdict;
+  if (verdict !== 'allow' && verdict !== 'review' && verdict !== 'block') return null;
+  const reasons: VigieReason[] = [];
+  for (const r of data.reasons) {
+    const ok = readReason(r);
+    if (!ok) return null;
+    reasons.push(ok);
+  }
+  const lineType = isObject(data.phone) && typeof data.phone.line_type === 'string' ? data.phone.line_type : undefined;
+  return { checkId: data.check_id, verdict, reasons, ...(lineType ? { lineType } : {}) };
 }
 
 /** Ties a check to the candidate's account so Vigie can re-check it later. Best effort. */

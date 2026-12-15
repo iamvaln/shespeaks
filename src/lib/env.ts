@@ -70,7 +70,7 @@ export function checkEnv(env: Env, opts: { production: boolean }): EnvIssue[] {
   if (vigieUrl !== vigieKey) {
     add('error', ['VIGIE_URL', 'VIGIE_API_KEY'], 'À renseigner ensemble ou pas du tout : il en manque une, les contrôles de contact seraient désactivés.');
   } else if (!vigieUrl) {
-    if (env.DEPLOY_ENV === 'production' || env.DEPLOY_ENV === 'preprod') add('error', ['VIGIE_URL', 'VIGIE_API_KEY'], 'Manquantes. Sur le VPS, les contrôles de contact passent par Vigie : sans elles, aucune adresse ni aucun numéro ne serait vérifié.');
+    if (env.DEPLOY_ENV === 'production' || env.DEPLOY_ENV === 'preprod' || env.VERCEL_ENV === 'production') add('error', ['VIGIE_URL', 'VIGIE_API_KEY'], 'Manquantes. Sur le VPS, les contrôles de contact passent par Vigie : sans elles, aucune adresse ni aucun numéro ne serait vérifié.');
   } else if (opts.production && !/^https:\/\/.+/i.test(env.VIGIE_URL!.trim())) {
     add('error', ['VIGIE_URL'], 'Doit commencer par https:// : la clé API passe dans chaque appel.');
   }
