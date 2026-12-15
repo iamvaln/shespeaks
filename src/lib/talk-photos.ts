@@ -94,6 +94,12 @@ export async function publicPhoto(photoId: number): Promise<TalkPhoto | null> {
   )) ?? null;
 }
 
+/** The candidate a talk belongs to, or null when the talk does not exist. */
+export async function talkCandidateId(talkId: number): Promise<number | null> {
+  if (!Number.isInteger(talkId) || talkId <= 0 || talkId > 2147483647) return null;
+  return (await get<{ candidate_id: number }>('SELECT candidate_id FROM talks WHERE id = ?', talkId))?.candidate_id ?? null;
+}
+
 /** What the photo route may serve: a public photo to anyone; to a signed-in coach, any stage photo (the coach checks them before publishing). */
 export async function viewablePhoto(photoId: number, coach: boolean): Promise<{ photo: TalkPhoto; isPublic: boolean } | null> {
   const pub = await publicPhoto(photoId);

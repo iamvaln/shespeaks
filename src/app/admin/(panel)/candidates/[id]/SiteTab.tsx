@@ -29,7 +29,8 @@ function Pair({ label, name, fr, en, rows, max, hint }: { label: string; name: s
   );
 }
 
-export async function SiteTab({ id }: { id: number }) {
+/** `canPublish` (talks.publish): only then are « Publier » and « Mettre sur l’accueil » offered; the action ignores them otherwise. */
+export async function SiteTab({ id, canPublish }: { id: number; canPublish: boolean }) {
   const { talk, event, candidate, refusal, offStage } = await talkForFiche(id);
   if (refusal || !candidate || !event) {
     return <Fold id="h-site" title="Sur le site"><p className="a-muted" style={{ margin: 0 }}>{refusal}</p></Fold>;
@@ -38,7 +39,7 @@ export async function SiteTab({ id }: { id: number }) {
   const d = newTalkDefaults(candidate, subject);
   const v = (x: string | null | undefined, fallback = '') => (talk ? x ?? '' : fallback);
   const photos = talk ? await talkPhotos(talk.id) : null;
-  const onHome = await onHomeNames();
+  const onHome = canPublish ? await onHomeNames() : [];
   const name = talk?.public_name ?? d.public_name;
 
   return (
@@ -48,8 +49,12 @@ export async function SiteTab({ id }: { id: number }) {
         {offStage && <p className="a-inline-msg is-err" style={{ margin: 0 }}>Elle n’est plus à « Jour J » : son talk n’apparaît plus sur le site, même publié. Il y revient si elle repasse à « Jour J » et que « Publier » est coché.</p>}
         <InlineForm action={saveTalkAction} className="a-stack" watchEdits>
           <input type="hidden" name="id" value={id} />
-          <label className="a-check"><input type="checkbox" name="published" value="1" defaultChecked={!!talk?.published} />
-            <span><strong>Publier sur le site</strong><br /><span className="a-sub" style={{ whiteSpace: 'normal' }}>Seulement avec son accord.</span></span></label>
+          {canPublish ? (
+            <label className="a-check"><input type="checkbox" name="published" value="1" defaultChecked={!!talk?.published} />
+              <span><strong>Publier sur le site</strong><br /><span className="a-sub" style={{ whiteSpace: 'normal' }}>Seulement avec son accord.</span></span></label>
+          ) : (
+            <p className="a-sub" style={{ margin: 0, whiteSpace: 'normal' }}>{talk?.published ? <strong>Publié sur le site.</strong> : <><strong>Pas encore publié.</strong> La publication revient aux admins, avec son accord, une fois ce bloc enregistré.</>}</p>
+          )}
           {talk?.published && !offStage ? <p style={{ margin: 0 }}><Link href={`/talks/${talkSlug(talk.id, name)}`} target="_blank">Voir sa page</Link></p> : null}
           <label className="a-label">Nom public<input className="a-input" name="public_name" defaultValue={name} maxLength={80} placeholder="Prénom Nom, comme sur son affiche" /></label>
           <p className="a-sub" style={{ margin: 0, whiteSpace: 'normal' }}>Titre du talk : <strong>{subject?.title || '—'}</strong> (titre du sujet, modifiable dans l’onglet Sujet)</p>
@@ -58,8 +63,10 @@ export async function SiteTab({ id }: { id: number }) {
           <Pair label="Témoignage" name="testimonial" fr={v(talk?.testimonial_fr)} en={v(talk?.testimonial_en)} rows />
           <Pair label="Citation pour l’accueil" name="quote" fr={v(talk?.quote_fr)} en={v(talk?.quote_en)} rows max={QUOTE_MAX}
             hint={`Une ou deux phrases copiées de son témoignage, sans les reformuler (${QUOTE_MAX} caractères au maximum). Elle s’affiche en haut de sa page, et sur l’accueil si son talk y est.`} />
-          <label className="a-check"><input type="checkbox" name="on_home" value="1" defaultChecked={!!talk?.on_home} />
-            <span><strong>Mettre sur l’accueil</strong><br /><span className="a-sub" style={{ whiteSpace: 'normal' }}>{HOME_MAX} talks au maximum, publiés et avec une citation. Sur l’accueil en ce moment ({onHome.length}/{HOME_MAX}) : {onHome.length ? onHome.join(', ') : 'aucun'}.</span></span></label>
+          {canPublish && (
+            <label className="a-check"><input type="checkbox" name="on_home" value="1" defaultChecked={!!talk?.on_home} />
+              <span><strong>Mettre sur l’accueil</strong><br /><span className="a-sub" style={{ whiteSpace: 'normal' }}>{HOME_MAX} talks au maximum, publiés et avec une citation. Sur l’accueil en ce moment ({onHome.length}/{HOME_MAX}) : {onHome.length ? onHome.join(', ') : 'aucun'}.</span></span></label>
+          )}
           <div className="a-actions"><EditButton kind="save" className="a-btn">Enregistrer</EditButton><EditCancel /></div>
         </InlineForm>
       </Fold>

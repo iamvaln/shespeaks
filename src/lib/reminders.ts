@@ -79,9 +79,17 @@ export async function runReminders(now = new Date()): Promise<ReminderReport> {
       byRecipient.set(r.email, g);
     }
   }
-  report.proposalReminders = await remindPendingProposals(now);
+  const reminded = await remindPendingProposals(now);
+  report.proposalReminders = reminded.length;
+  // each digest counts only the proposal reminders of the candidates its recipient follows (or all of them, for an admin on the unassigned)
+  const remindedTo = new Map<string, number>();
+  for (const id of reminded) {
+    const c = await getCandidate(id);
+    if (!c) continue;
+    for (const r of await coachRecipients(c)) remindedTo.set(r.email, (remindedTo.get(r.email) ?? 0) + 1);
+  }
   for (const [email, g] of byRecipient) {
-    const m = coachStalledDigest(g.name, g.items, report.proposalReminders);
+    const m = coachStalledDigest(g.name, g.items, remindedTo.get(email) ?? 0);
     await sendMail({ ...m, to: email, kind: 'coach_stalled_digest' });
     report.coachAlerts++;
   }
@@ -90,15 +98,15 @@ export async function runReminders(now = new Date()): Promise<ReminderReport> {
 
 /**
  * One reminder for a proposal left unanswered for 48 hours (claimed first, so two runs never send it twice).
- * Candidates a coach has set aside (non_retenue), without an address, or already counted as submitted are skipped.
+ * Returns the ids of the candidates reminded. Candidates a coach has set aside (non_retenue), without an address, or already counted as submitted are skipped.
  */
-export async function remindPendingProposals(now = new Date()): Promise<number> {
+export async function remindPendingProposals(now = new Date()): Promise<number[]> {
   const due = await all<{ id: number; candidate_id: number; email: string | null }>(
     `SELECT p.id, p.candidate_id, c.email FROM proposals p JOIN candidates c ON c.id = p.candidate_id
      WHERE p.state='envoyee' AND p.reminded_at IS NULL AND p.sent_at <= (?::timestamp - interval '48 hours')
        AND c.status <> 'non_retenue' AND c.email IS NOT NULL AND c.email <> ''`,
     now.toISOString().replace('T', ' ').slice(0, 19));
-  let sent = 0;
+  const sent: number[] = [];
   const mailed = await mailedToday(todayIso(now)); // written to by a pass today (or her mailbox was): the reminder waits for tomorrow, still unclaimed
   for (const p of due) {
     if (mailed.ids.has(p.candidate_id) || (p.email && mailed.boxes.has(mailboxKey(p.email)))) continue;
@@ -110,7 +118,7 @@ export async function remindPendingProposals(now = new Date()): Promise<number> 
     if (countsAsSubmitted(c, sub?.application_state)) continue; // /plan shows « soumise » and no answer form: nothing to remind
     const m = candidateProposalReminder(c.name ?? '', accessUrl(), c.locale);
     await sendMail({ ...m, to: c.email, kind: 'candidate_proposal_reminder', candidateId: c.id });
-    sent++;
+    sent.push(c.id);
   }
   return sent;
 }

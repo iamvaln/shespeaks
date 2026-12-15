@@ -61,7 +61,7 @@ export const QUOTE_MAX = 240;
 /** Talks on the home page at once: the coach chooses them. */
 export const HOME_MAX = 3;
 
-export const NO_EVENT = 'Son événement n’est pas dans le calendrier : ajoute-le dans Événements pour pouvoir publier son talk.';
+export const NO_EVENT = 'Son événement n’est pas dans le calendrier : il doit y être ajouté avant que son talk puisse être publié.';
 
 /** Whether « Sur le site » has something saved for her (the tab then stays, even off « Jour J »). */
 export async function hasTalk(candidateId: number): Promise<boolean> {
@@ -106,7 +106,7 @@ export async function saveTalk(candidateId: number, f: TalkFields): Promise<{ ok
   if (f.published && !name) return { ok: false, msg: 'Indique son nom public avant de publier.' };
   if ([f.quote_fr, f.quote_en].some((q) => q.trim().length > QUOTE_MAX)) return { ok: false, msg: `Citation pour l’accueil : ${QUOTE_MAX} caractères au maximum, une ou deux phrases.` };
   const onHome = f.published && f.on_home; // an unpublished talk does not keep a home slot
-  if (onHome && !f.quote_fr.trim() && !f.quote_en.trim()) return { ok: false, msg: 'Ajoute une citation pour l’accueil avant de mettre son talk sur l’accueil.' };
+  if (onHome && !f.quote_fr.trim() && !f.quote_en.trim()) return { ok: false, msg: 'Un talk à l’accueil garde au moins une citation : ajoute-en une.' };
   if (onHome) {
     const others = await all<{ public_name: string | null }>(
       'SELECT public_name FROM talks WHERE on_home = 1 AND NOT (candidate_id = ? AND event_id = ?) ORDER BY id', candidateId, event.id);

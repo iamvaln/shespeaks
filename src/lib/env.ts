@@ -65,7 +65,7 @@ export function checkEnv(env: Env, opts: { production: boolean }): EnvIssue[] {
 
   // --- public URL ------------------------------------------------------------------
   const app = resolveAppUrl(env);
-  if (app.source === 'default') add('error', ['APP_URL'], 'Manquante. Les liens des emails (reprise du parcours, connexion des coachs) pointeraient vers localhost.');
+  if (app.source === 'default') add('error', ['APP_URL'], 'Manquante. Les liens des emails (reprise du parcours, connexion de l’équipe) pointeraient vers localhost.');
   else if (/localhost|127\.0\.0\.1/.test(app.url)) add('error', ['APP_URL'], 'Pointe vers localhost en production : les liens envoyés par email ne fonctionneraient pas pour les candidates.');
   else if (app.source === 'vercel') add('warn', ['APP_URL'], `Non renseignée : les liens des emails utiliseront ${app.url}. Renseigne APP_URL avec ton vrai domaine.`);
   else if (!/^https:\/\//i.test(app.url)) add('warn', ['APP_URL'], 'Doit commencer par https://.');
@@ -87,12 +87,12 @@ export function checkEnv(env: Env, opts: { production: boolean }): EnvIssue[] {
     add('error', ['SUPABASE_URL'], 'Doit être l’URL du projet, par exemple https://xxxx.supabase.co');
   }
 
-  // --- first coach -------------------------------------------------------------------
-  if (!isSet(env.ADMIN_EMAIL)) add('warn', ['ADMIN_EMAIL'], 'Non renseigné : tant qu’aucune coach n’existe, personne ne peut se connecter à l’espace coach. (À ignorer une fois la première coach créée.)');
+  // --- first account -------------------------------------------------------------------
+  if (!isSet(env.ADMIN_EMAIL)) add('warn', ['ADMIN_EMAIL'], 'Non renseigné : tant que personne n’a de compte, personne ne peut se connecter à l’espace de l’équipe. (À ignorer une fois le premier compte créé.)');
 
   // --- email (Resend) -------------------------------------------------------------------
   if (!isSet(env.RESEND_API_KEY)) {
-    add('warn', ['RESEND_API_KEY'], 'Non renseignée : les confirmations, relances et notifications aux coachs sont seulement enregistrées dans la page Emails, jamais envoyées. Les liens de connexion des coachs ne seront pas livrés.');
+    add('warn', ['RESEND_API_KEY'], 'Non renseignée : les confirmations, relances et notifications à l’équipe sont seulement enregistrées dans la page Emails, jamais envoyées. Les codes de connexion de l’équipe ne seront pas livrés.');
   } else {
     if (!/^re_/.test(env.RESEND_API_KEY!.trim())) add('error', ['RESEND_API_KEY'], 'Les clés API Resend commencent par « re_ » (tableau de bord Resend → API Keys).');
     const from = env.MAIL_FROM?.trim();
@@ -101,11 +101,11 @@ export function checkEnv(env: Env, opts: { production: boolean }): EnvIssue[] {
     else if (!/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]{2,}$/.test(addr)) add('error', ['MAIL_FROM'], 'Adresse d’expéditeur non valide. Format attendu : SheSpeaks <no-reply@tondomaine.com>');
     else if (/@resend\.dev$/i.test(addr)) add('warn', ['MAIL_FROM'], 'resend.dev est l’expéditeur de test de Resend : il ne peut écrire qu’à l’adresse de ton propre compte Resend. Vérifie ton domaine et utilise-le ici.');
     if (env.MAIL_REPLY_TO?.trim() && !/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]{2,}$/.test((/<([^>]+)>/.exec(env.MAIL_REPLY_TO)?.[1] ?? env.MAIL_REPLY_TO).trim())) {
-      add('warn', ['MAIL_REPLY_TO'], 'Adresse non valide : les réponses n’atteindraient aucune coach.');
+      add('warn', ['MAIL_REPLY_TO'], 'Adresse non valide : les réponses n’atteindraient personne dans l’équipe.');
     }
   }
 
-  // --- AI title suggestions for the coaches (optional) ------------------------------------------------------------------
+  // --- AI title suggestions for the team (optional) ------------------------------------------------------------------
   if (!isSet(env.ANTHROPIC_API_KEY)) {
     add('warn', ['ANTHROPIC_API_KEY'], 'Non renseignée : les suggestions de titres par IA sont désactivées (le bouton « Suggérer avec l’IA » n’apparaît pas sur les fiches).');
   } else if (!/^sk-ant-/.test(env.ANTHROPIC_API_KEY!.trim())) {

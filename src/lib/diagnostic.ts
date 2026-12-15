@@ -1,8 +1,8 @@
 // Diagnostic journey service: save a screen, advance, complete (recap, tracks, subject, emails).
-import { get, getSetting, run, tx } from './db.ts';
+import { all, get, getSetting, run, tx } from './db.ts';
 import { SCREENS, SELF_CHECKS, TRANSMISSION_CODES, asksTransmission, flowFor, profileColumns, resumeScreen, validateScreen, visibleQuestions, type Answers, type Branch, type FieldErrors, type Locale } from './questions.ts';
 import {
-  eventLabelFor, createCandidate, deleteAnswers, getAnswers, getCandidate, getCoach, getFormRefs, getRefs, getSubject, getTracks, setAnswers,
+  eventLabelFor, createCandidate, deleteAnswers, getAnswers, getCandidate, getFormRefs, getRefs, getSubject, getTracks, setAnswers,
   setStatus, touchCandidate, type Candidate,
 } from './data.ts';
 import { assembleAbstract } from './abstract.ts';
@@ -266,10 +266,24 @@ export async function healStuck(c: Candidate): Promise<Candidate> {
   return (await getCandidate(c.id)) ?? c;
 }
 
+/**
+ * Who the team emails about a candidate go to: her coach when that person is still active and still holds the coach role; otherwise
+ * (unassigned, deactivated, role lost) every active admin. The notification address of the settings gets them in both cases.
+ */
 export async function coachRecipients(c: Candidate): Promise<{ name: string; email: string }[]> {
   const out = new Map<string, string>();
-  const coach = await getCoach(c.coach_id);
-  if (coach?.active) out.set(coach.email.toLowerCase(), coach.name);
+  const coach = c.coach_id
+    ? await get<{ name: string; email: string }>(
+      `SELECT c.name, c.email FROM coaches c
+       WHERE c.id=? AND c.active=1 AND EXISTS (SELECT 1 FROM team_roles r WHERE r.coach_id=c.id AND r.role='coach')`,
+      c.coach_id)
+    : undefined;
+  const people = coach
+    ? [coach]
+    : await all<{ name: string; email: string }>(
+      `SELECT c.name, c.email FROM coaches c
+       WHERE c.active=1 AND EXISTS (SELECT 1 FROM team_roles r WHERE r.coach_id=c.id AND r.role='admin') ORDER BY c.id`);
+  for (const p of people) out.set(p.email.toLowerCase(), p.name);
   const extra = (await getSetting('notification_email')).trim();
   for (const e of extra.split(/[,;\s]+/).filter(Boolean)) if (!out.has(e.toLowerCase())) out.set(e.toLowerCase(), 'SheSpeaks');
   return [...out].map(([email, name]) => ({ name, email }));

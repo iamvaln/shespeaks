@@ -41,7 +41,12 @@ after(async () => {
 
 let n = 0;
 const ip = () => `203.0.113.${100 + (n++ % 100)}`;
-const coach = async (email, active = 1) => (await raw.unsafe(`insert into coaches (name, email, active) values ('Coach', '${email}', ${active}) returning id`))[0].id;
+// a team member with the coach role: signing in needs a role (team_roles)
+const coach = async (email, active = 1) => {
+  const { id } = (await raw.unsafe(`insert into coaches (name, email, active) values ('Coach', '${email}', ${active}) returning id`))[0];
+  await raw.unsafe(`insert into team_roles (coach_id, role) values (${id}, 'coach')`);
+  return id;
+};
 const codesFor = (email) => raw.unsafe(`select * from login_codes where purpose='coach' and mailbox='${email}'`);
 
 test('requestLogin for a coach sends a code (no link); the right code opens a coach session and marks the email verified', { skip }, async () => {
@@ -99,8 +104,10 @@ test('revoking a coach\'s sessions (what deactivation does) signs them out at on
   assert.equal(await sessions.readSession(a), null);
   assert.equal(await sessions.readSession(b), null);
   const src = readFileSync('src/app/admin/actions.ts', 'utf8');
-  const toggle = src.slice(src.indexOf('export async function toggleCoachAction'), src.indexOf('// ---- settings'));
-  assert.ok(toggle.includes('revokeCoachSessions'), 'toggleCoachAction revokes on deactivation');
+  const toggle = src.slice(src.indexOf('export async function toggleCoachAction'), src.indexOf('export async function setRolesAction'));
+  assert.ok(toggle.includes('setActive('), 'toggleCoachAction goes through setActive');
+  const team = readFileSync('src/lib/team.ts', 'utf8');
+  assert.ok(team.slice(team.indexOf('export async function setActive')).includes('revokeCoachSessions'), 'setActive revokes on deactivation');
 });
 
 test('first start: ADMIN_EMAIL creates the first coach when none exists', { skip }, async () => {

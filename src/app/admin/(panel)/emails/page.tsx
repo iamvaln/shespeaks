@@ -2,7 +2,7 @@ import Link from 'next/link';
 import { all } from '@/lib/db';
 import { fmtDate } from '@/lib/i18n';
 import { mailConfigured } from '@/lib/mail';
-import { requireCoach } from '@/lib/auth';
+import { pageGate } from '@/lib/authz';
 import { one } from '@/lib/admin-format';
 
 export const dynamic = 'force-dynamic';
@@ -12,7 +12,7 @@ const KINDS: Record<string, string> = {
   candidate_started: 'Candidate · parcours commencé', candidate_confirmation: 'Candidate · confirmation de réception',
   candidate_reminder_1: 'Candidate · relance 1', candidate_reminder_2: 'Candidate · relance 2', candidate_reminder_manual: 'Candidate · rappel manuel',
   calendar_closing: 'Candidate · clôture du formulaire', calendar_exchange: 'Candidate · échange à finir', calendar_submit: 'Candidate · soumission à faire',
-  coach_new_diagnostic: 'Coach · nouvel intérêt', coach_stalled_digest: 'Coach · relances à faire', coach_login: 'Coach · connexion (ancien lien)', coach_code: 'Coach · code de connexion', coach_invite: 'Coach · invitation',
+  coach_new_diagnostic: 'Coach · nouvel intérêt', coach_stalled_digest: 'Coach · relances à faire', coach_assigned: 'Coach · candidate confiée', coach_login: 'Coach · connexion (ancien lien)', coach_code: 'Coach · code de connexion', coach_invite: 'Coach · invitation',
 };
 // Reminders are numbered up to the maximum set in Paramètres (1 to 10), so their labels are built, not listed.
 const kindLabel = (kind: string) => {
@@ -22,8 +22,8 @@ const kindLabel = (kind: string) => {
 const STATUS: Record<string, [string, string]> = { sent: ['envoyé', 'is-green'], failed: ['échec', 'is-red'], logged: ['journalisé', ''] };
 
 export default async function Emails({ searchParams }: { searchParams: Promise<{ id?: string | string[] }> }) {
-  await requireCoach();
   const sp = await searchParams;
+  await pageGate('emails.view');
   const rows = await all<{ id: number; kind: string; to_addr: string; subject: string; status: string; error: string | null; at: string; body_text: string; candidate_id: number | null }>(
     'SELECT * FROM email_log ORDER BY id DESC LIMIT 200');
   const open = rows.find((r) => String(r.id) === one(sp.id));

@@ -1,10 +1,11 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { all } from '@/lib/db';
-import { requireCoach } from '@/lib/auth';
+import { can, pageGateCandidate } from '@/lib/authz';
+import { assignableCoaches } from '@/lib/team';
 import { STATUSES, statusLabel } from '@/lib/db';
 import {
-  eventLabelFor, eventFor, getAnswers, getCandidate, getCoach, getPhotos, getRefs, getSubject, getTracks, listCoaches,
+  eventLabelFor, eventFor, getAnswers, getCandidate, getPhotos, getRefs, getSubject, getTracks, listCoaches,
 } from '@/lib/data';
 import {
   APPLICATION_STATES, AUDIENCES, FORMATS, SCREENS, SELF_CHECKS, asksTransmission, flowFor, hasTransmissionAnswers, labelOf, resolveOptions, resumeScreen, visibleQuestions, type Answer, type Question,
@@ -51,9 +52,9 @@ export const metadata = { title: 'Fiche candidate' };
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60; // « Suggérer avec l’IA » waits for the model (the server action runs under this limit)
 
-const TRACK_STATE: Record<string, string> = { generee: 'Générée', retenue_coach: 'Retenue par la coach', ecartee: 'Écartée', choisie: 'Choisie' };
+const TRACK_STATE: Record<string, string> = { generee: 'Générée', retenue_coach: 'Retenue', ecartee: 'Écartée', choisie: 'Choisie' };
 const TRACK_TONE: Record<string, string> = { generee: 'neutral', retenue_coach: 'amber', ecartee: 'neutral', choisie: 'green' };
-const ORIGIN: Record<string, string> = { personnelle: 'Réponse personnelle', croisement: 'Croisement domaine × angle', coach: 'Ajoutée par la coach', ia: 'Suggestion IA' };
+const ORIGIN: Record<string, string> = { personnelle: 'Réponse personnelle', croisement: 'Croisement domaine × angle', coach: 'Ajoutée par l’équipe', ia: 'Suggestion IA' };
 /** The path of a candidate who goes all the way, in order. « En cours » and « Non retenue » sit outside it. */
 const STAGES = ['diagnostic_recu', 'sujet_valide', 'candidature_soumise', 'retenue', 'slides_validees', 'repetition_faite', 'jour_j'];
 const WAITING_LABEL: Record<string, string> = { coach: 'À toi', candidate: 'En attente de la candidate', none: 'Terminé' };
@@ -68,16 +69,22 @@ const sentSummary = (x: Proposal): string => {
 const DATE_TIME = { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' } as const;
 
 export default async function Fiche({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ msg?: string; err?: string; tab?: string }> }) {
-  const me = await requireCoach();
   const { id: rawId } = await params;
   const sp = await searchParams;
-  if (!/^[1-9]\d{0,8}$/.test(rawId)) notFound(); // hand-typed ids (abc, 1.5, 99999999999) are a 404, not a database error
-  const id = Number(rawId);
+  // hand-typed ids (abc, 1.5, 99999999999) name no candidate: a 404 like one out of her reach, not a database error
+  const id = /^[1-9]\d{0,8}$/.test(rawId) ? Number(rawId) : 0;
+  // nothing of the dossier is read before this: a candidate out of reach, or missing, is a 404
+  const me = await pageGateCandidate('candidates.view', id);
+  // what she may do here beyond following the candidate: the controls she cannot use are not shown
+  const may = {
+    assign: can(me, 'candidates.assign'), admitLate: can(me, 'candidates.admit_late'), changeEmail: can(me, 'candidates.change_email'),
+    remove: can(me, 'candidates.delete'), publish: can(me, 'talks.publish'),
+  };
   const c = await getCandidate(id);
   if (!c || !c.name) notFound();
-  const [a, refs, subject, tracks, photos, allCoaches, ev, coach, journeyNow, exchanges, messages] = await Promise.all([
-    getAnswers(id), getRefs(), getSubject(id), getTracks(id), getPhotos(id), listCoaches(), eventFor(c), getCoach(c.coach_id),
-    journeyOf(id), listProposals(id), listMessages(id),
+  const [a, refs, subject, tracks, photos, allCoaches, ev, journeyNow, exchanges, messages, assignable] = await Promise.all([
+    getAnswers(id), getRefs(), getSubject(id), getTracks(id), getPhotos(id), listCoaches(), eventFor(c),
+    journeyOf(id), listProposals(id), listMessages(id), may.assign ? assignableCoaches() : Promise.resolve([]),
   ]);
   const retained = tracks.filter((t) => t.state === 'retenue_coach');
   // after the last day to send an interest, an unfinished form is closed unless the team admits it
@@ -120,7 +127,7 @@ export default async function Fiche({ params, searchParams }: { params: Promise<
   const jstate = journeyNow ? journeyState(journeyNow, exchanges, photos.length) : null; // the same wording as the list
   const statusOptions = statusChoices(c.status, !!c.completed_at, journeyNow ? STATUS_OF_STEP[journeyNow.step] : null); // what « Suivi » offers: the current status, the ones ahead, and the one the exchanges stand for if the status is ahead of them
   const toHandle = exchanges.some((x) => x.state === 'repondue' && !x.handled_at) || messages.some((m) => m.author === 'candidate' && !m.handled_at);
-  const coachName = (cid: number | null) => allCoaches.find((x) => x.id === cid)?.name ?? 'La coach';
+  const coachName = (cid: number | null) => allCoaches.find((x) => x.id === cid)?.name ?? 'L’équipe';
   // a conversation: her messages and the coach's, oldest first, then a field to answer (under one exchange, or on its own)
   const thread = (proposalId: number | null, cta: string) => {
     const list = threadOf(messages, proposalId);
@@ -148,7 +155,10 @@ export default async function Fiche({ params, searchParams }: { params: Promise<
   const evLabel = await eventLabelFor(c, c.locale);
   const startSubject = c.branch ? currentSubject(c.branch, a, subject ?? null) : null;
   const proposal = await getSubjectProposal(id);
-  const coaches = allCoaches.filter((x) => x.active || x.id === c.coach_id);
+  // whom she can be given to: active members with the coach role; a coach she still has who no longer is one stays shown, so saving
+  // the status does not take the candidate from her by accident
+  const current = c.coach_id ? allCoaches.find((x) => x.id === c.coach_id) : undefined;
+  const coachChoices = current && !assignable.some((x) => x.id === current.id) ? [{ ...current, stale: true }, ...assignable] : assignable;
   const history = await all<{ old_status: string | null; new_status: string; author: string; at: string }>('SELECT * FROM status_history WHERE candidate_id=? ORDER BY id DESC', id);
   const notes = await all<{ text: string; at: string; next_point_date: string | null; coach: string | null }>(
     `SELECT n.text, n.at, n.next_point_date, co.name AS coach FROM notes n LEFT JOIN coaches co ON co.id=n.coach_id WHERE n.candidate_id=? ORDER BY n.id DESC`, id);
@@ -345,7 +355,7 @@ export default async function Fiche({ params, searchParams }: { params: Promise<
           {wa && <a className="a-btn is-amber" href={`https://wa.me/${wa}`} target="_blank" rel="noopener noreferrer"><Icon name="message" />Écrire sur WhatsApp</a>}
           {wa && <a className="a-btn is-ghost" href={`https://wa.me/${wa}?text=${encodeURIComponent(c.locale === 'en' ? `Hello ${c.name?.split(' ')[0] ?? ''}, to get back to your SheSpeaks space, sign in with your email at ${accessUrl()}: you will receive a code.` : `Bonjour ${c.name?.split(' ')[0] ?? ''}, pour retrouver ton espace SheSpeaks, connecte-toi avec ton email sur ${accessUrl()} : tu recevras un code.`)}`} target="_blank" rel="noopener noreferrer">Lui rappeler comment se connecter (WhatsApp)</a>}
           {c.email && <a className="a-btn is-ghost" href={`mailto:${c.email}`}><Icon name="mail" />Envoyer un email</a>}
-          {!c.completed_at && (c.admitted_late_at || formClosed) && (
+          {may.admitLate && !c.completed_at && (c.admitted_late_at || formClosed) && (
             <form action={admitLateAction}>
               <input type="hidden" name="id" value={id} /><input type="hidden" name="tab" value={tab === 'sujet' ? '' : tab} /><input type="hidden" name="on" value={c.admitted_late_at ? '0' : '1'} />
               <button className="a-btn is-ghost">{c.admitted_late_at ? 'Retirer l’admission tardive' : 'Admettre malgré la clôture'}</button>
@@ -665,7 +675,7 @@ export default async function Fiche({ params, searchParams }: { params: Promise<
             </Fold>
           )}
 
-          {tab === 'site' && <SiteTab id={id} />}
+          {tab === 'site' && <SiteTab id={id} canPublish={may.publish} />}
 
           {tab === 'plan' && rm && (
             <Fold id="h-plan" title="Plan de route" card={false} bodyClassName="">
@@ -693,16 +703,19 @@ export default async function Fiche({ params, searchParams }: { params: Promise<
             <form key={`${c.status}|${c.coach_id ?? ''}|${c.next_point_date ?? ''}`} action={followUpAction} className="a-stack">
               <input type="hidden" name="id" value={id} /><input type="hidden" name="tab" value={tab === 'sujet' ? '' : tab} />
               {/* what the page showed: only a field the coach changes is saved, so a page left open never overwrites what a colleague did meanwhile */}
-              <input type="hidden" name="was_status" value={c.status} /><input type="hidden" name="was_coach" value={c.coach_id ?? ''} /><input type="hidden" name="was_date" value={c.next_point_date ?? ''} />
+              <input type="hidden" name="was_status" value={c.status} />{may.assign && <input type="hidden" name="was_coach" value={c.coach_id ?? ''} />}<input type="hidden" name="was_date" value={c.next_point_date ?? ''} />
               <div className="a-stack" style={{ gap: 6 }}>
                 <label className="a-label" htmlFor="suivi-status">Statut</label>
                 <select id="suivi-status" className="a-select-f" name="status" defaultValue={c.status} aria-describedby="suivi-status-hint">{STATUSES.filter((s) => statusOptions.includes(s.id)).map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}</select>
                 <span id="suivi-status-hint" className="a-sub" style={{ whiteSpace: 'normal', fontWeight: 400 }}>{statusHint(c.status, !!c.completed_at)}</span>
               </div>
-              <label className="a-label">Coach assignée {coach && !coach.active ? '(accès désactivé)' : ''}<select className="a-select-f" name="coach_id" defaultValue={c.coach_id ?? ''}><option value="">— aucune —</option>{coaches.map((x) => <option key={x.id} value={x.id}>{x.name}{x.id === me.id ? ' (toi)' : ''}</option>)}</select></label>
+              {may.assign && (
+                <label className="a-label">Coach<select className="a-select-f" name="coach_id" defaultValue={c.coach_id ?? ''}><option value="">— à attribuer —</option>{coachChoices.map((x) => <option key={x.id} value={x.id}>{x.name}{x.id === me.id ? ' (toi)' : ''}{'stale' in x ? (x.active ? ' (n’a plus le rôle coach)' : ' (accès désactivé)') : ''}</option>)}</select></label>
+              )}
               <label className="a-label">Prochain point<input className="a-input" type="date" name="next_point_date" defaultValue={c.next_point_date ?? ''} /></label>
               <button className="a-btn">Enregistrer le suivi</button>
             </form>
+            {may.changeEmail && (
             <form action={changeCandidateEmailAction} className="a-stack" style={{ marginTop: 16 }}>
               <input type="hidden" name="id" value={id} /><input type="hidden" name="tab" value={tab === 'sujet' ? '' : tab} />
               <label className="a-label" htmlFor="suivi-email">Corriger son email</label>
@@ -710,9 +723,10 @@ export default async function Fiche({ params, searchParams }: { params: Promise<
               <span id="suivi-email-hint" className="a-sub" style={{ whiteSpace: 'normal', fontWeight: 400 }}>La nouvelle adresse devra être vérifiée de nouveau : elle demandera un code sur la page de connexion. Ses connexions en cours se ferment.</span>
               <button className="a-btn">Corriger l’email</button>
             </form>
+            )}
           </Fold>
 
-          {lock ? <p className="a-sub" style={{ margin: 0, whiteSpace: 'normal' }}>Suppression de la candidate impossible pendant les échanges (proposition en attente, sujet approuvé ou candidature soumise).</p> : (
+          {!may.remove ? null : lock ? <p className="a-sub" style={{ margin: 0, whiteSpace: 'normal' }}>Suppression de la candidate impossible pendant les échanges (proposition en attente, sujet approuvé ou candidature soumise).</p> : (
           <details className="a-card a-danger-zone">
             <summary>Supprimer la candidate</summary>
             <form action={deleteCandidateAction} className="a-stack" style={{ marginTop: 12 }}>

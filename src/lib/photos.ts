@@ -95,12 +95,18 @@ export async function deletePhoto(candidateId: number, photoId: number) {
   await run('UPDATE candidates SET selected_photo_id=NULL, photo_validated_at=NULL WHERE id=? AND selected_photo_id=?', candidateId, photoId);
 }
 
-/** The coach picks (or un-picks, with null) the photo kept for her: a validation only survives when the same photo stays selected. */
-export async function selectPhoto(candidateId: number, photoId: number | null) {
-  await run(
-    `UPDATE candidates SET photo_validated_at = CASE WHEN selected_photo_id IS NOT DISTINCT FROM ?::int THEN photo_validated_at END, selected_photo_id=? WHERE id=?`,
-    photoId, photoId, candidateId,
+/**
+ * The coach picks (or un-picks, with null) the photo kept for her: a validation only survives when the same photo stays selected.
+ * Only one of her own photos can be picked: false, and nothing written, for any other id.
+ */
+export async function selectPhoto(candidateId: number, photoId: number | null): Promise<boolean> {
+  if (photoId !== null && !(Number.isInteger(photoId) && photoId > 0 && photoId <= 2147483647)) return false;
+  const n = await run(
+    `UPDATE candidates SET photo_validated_at = CASE WHEN selected_photo_id IS NOT DISTINCT FROM ?::int THEN photo_validated_at END, selected_photo_id=?
+      WHERE id=? AND (?::int IS NULL OR EXISTS (SELECT 1 FROM photos WHERE id=?::int AND candidate_id=?))`,
+    photoId, photoId, candidateId, photoId, photoId, candidateId,
   );
+  return n > 0;
 }
 
 export const photosOf = (candidateId: number) => all<Photo>('SELECT * FROM photos WHERE candidate_id=? ORDER BY id', candidateId);

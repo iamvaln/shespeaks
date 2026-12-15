@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from 'next/server';
-import { getSessionCoach } from '@/lib/auth';
+import { can, currentMember } from '@/lib/authz';
 import { MAX_BYTES } from '@/lib/photos';
 import { getArticle } from '@/lib/articles';
 import { addArticlePhoto, MAX_ARTICLE_PHOTOS } from '@/lib/article-photos';
@@ -15,9 +15,10 @@ const MESSAGES: Record<string, string> = {
 
 /** A coach adds an image (`file`) to an article. Answers { ok, msg, num }. Through a route: server actions are capped at 2 Mo. */
 export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
-  if (!(await getSessionCoach())) return NextResponse.json({ ok: false, msg: 'Connecte-toi à l’espace coach.' }, { status: 403 });
+  const m = await currentMember();
+  if (!m) return NextResponse.json({ ok: false, msg: 'Connecte-toi à l’espace coach.' }, { status: 403 });
   const articleId = Number((await ctx.params).id);
-  if (!(await getArticle(articleId))) return NextResponse.json({ ok: false, msg: 'Article introuvable.' }, { status: 404 });
+  if (!can(m, 'articles.manage') || !(await getArticle(articleId))) return NextResponse.json({ ok: false, msg: 'Article introuvable.' }, { status: 404 });
   const form = await req.formData().catch(() => null);
   const file = form?.get('file');
   if (!(file instanceof File)) return NextResponse.json({ ok: false, msg: 'Choisis une image.' }, { status: 422 });

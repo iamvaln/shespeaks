@@ -1,10 +1,10 @@
 import Link from 'next/link';
-import { answersToHandle, candidateRows, recentNotices } from '@/lib/admin-data';
+import { answersToHandle, candidateRows, countUnassigned, recentNotices, talksToPublish } from '@/lib/admin-data';
 import { getSetting, statusLabel } from '@/lib/db';
 import { eventName, listEvents } from '@/lib/data';
 import { fmtDate } from '@/lib/i18n';
 import { TIME_ZONE, countdown, daysUntil, todayIso } from '@/lib/dates';
-import { requireCoach } from '@/lib/auth';
+import { can, pageGate, scopeOf } from '@/lib/authz';
 import { screenProgress } from '@/lib/reminders';
 import { BRANCH_SHORT, dayLabel, elapsed, elapsedHours, statusTone } from '@/lib/admin-format';
 import { initials } from '@/lib/text';
@@ -23,10 +23,17 @@ const ANSWER_LABEL: Record<string, string> = { choisie: 'a choisi un sujet', auc
 const waMe = (n: string | null) => (n ?? '').replace(/[^\d]/g, '');
 
 export default async function Dashboard() {
-  const coach = await requireCoach();
+  const coach = await pageGate('candidates.view');
+  const scope = scopeOf(coach, 'candidates.view')!; // the gate let her in: she holds it (her candidates, or all of them)
+  const canEvents = can(coach, 'events.manage'); // « Gérer les événements » leads to a page only some can open
+  const canAssign = can(coach, 'candidates.assign');
+  const canPublish = can(coach, 'talks.publish');
   const now = new Date();
   const today = todayIso(now);
-  const [rows, answers, notices] = await Promise.all([candidateRows(), answersToHandle(), recentNotices()]);
+  const [rows, answers, notices, unassigned, toPublish] = await Promise.all([
+    candidateRows(scope), answersToHandle(scope), recentNotices(scope),
+    canAssign ? countUnassigned() : Promise.resolve(0), canPublish ? talksToPublish() : Promise.resolve([]),
+  ]);
   // a notice whose candidate still waits for the coach is shown as « à traiter »
   const coachHand = new Set(rows.filter((r) => r.journey?.waiting === 'coach' || r.message_to_handle).map((r) => r.id));
   const events = await listEvents();
@@ -54,7 +61,7 @@ export default async function Dashboard() {
         <h1 className="a-h1">Bonjour {coach.name.trim().split(/\s+/)[0]}</h1>
       </div>
 
-      <div className="a-kpis">
+      <div className={`a-kpis${canAssign ? ' is-4' : ''}`}>
         <section className="a-kpi is-night">
           <p className="a-eyebrow">Intérêts à traiter</p>
           <p className="n">{received.length}</p>
@@ -71,8 +78,16 @@ export default async function Dashboard() {
           <p className="a-eyebrow">Prochaine clôture</p>
           <p className="n">{nextDays === null ? '—' : countdown(nextDays, '')}</p>
           <p className="a-muted">{next ? `${eventName(next)} · ${fmtDate(next.cfp_close_date, 'fr', { day: 'numeric', month: 'long' })}.` : 'Aucune clôture à venir.'}</p>
-          <Link className="more" href="/admin/events">Gérer les événements →</Link>
+          {canEvents && <Link className="more" href="/admin/events">Gérer les événements →</Link>}
         </section>
+        {canAssign && (
+          <section className="a-kpi">
+            <p className="a-eyebrow">À attribuer</p>
+            <p className="n">{unassigned}</p>
+            <p className="a-muted">{unassigned ? `Candidate${unassigned > 1 ? 's' : ''} sans coach pour l’instant.` : 'Chaque candidate a son coach.'}</p>
+            <Link className="more" href="/admin/candidates?coach=none">Attribuer →</Link>
+          </section>
+        )}
       </div>
 
       <section className="a-card is-flush" aria-labelledby="h-notif">
@@ -161,6 +176,23 @@ export default async function Dashboard() {
             {stalled.length > 0 && <Link className="a-more" href="/admin/candidates?status=en_cours">Voir les {stalled.length} parcours →</Link>}
           </section>
 
+          {toPublish.length > 0 && (
+            <section className="a-card a-stack" aria-labelledby="h-publier">
+              <h2 id="h-publier" className="a-h2">Talks à publier</h2>
+              <ul className="a-list">
+                {toPublish.map((t) => {
+                  const ev = events.find((e) => e.id === t.event_id);
+                  return (
+                    <li key={`${t.candidate_id}-${t.event_id}`}>
+                      <Link href={`/admin/candidates/${t.candidate_id}?tab=site`} className="a-name">{t.name}</Link>
+                      <span className="a-sub" style={{ whiteSpace: 'normal' }}>{[ev ? eventName(ev) : null, t.coach_name ? `coach : ${t.coach_name}` : 'sans coach', `enregistré le ${fmtDate(t.updated_at, 'fr', { day: 'numeric', month: 'long' })}`].filter(Boolean).join(' · ')}</span>
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
+          )}
+
           {answers.length > 0 && (
             <section className="a-card a-stack" aria-labelledby="h-reponses">
               <h2 id="h-reponses" className="a-h2">Réponses à traiter</h2>
@@ -216,7 +248,7 @@ export default async function Dashboard() {
                 <Icon name="clock" size={16} />Date limite interne : {fmtDate(deadline, 'fr', { day: 'numeric', month: 'long' })} · <strong style={{ color: 'var(--ink)' }}>{countdown(left, 'dépassée')}</strong>
               </p>
             )}
-            <Link className="a-more" href="/admin/events">Gérer les événements →</Link>
+            {canEvents && <Link className="a-more" href="/admin/events">Gérer les événements →</Link>}
           </section>
         </div>
       </div>

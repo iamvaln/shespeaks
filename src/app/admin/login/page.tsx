@@ -1,10 +1,10 @@
 import { redirect } from 'next/navigation';
-import { getSessionCoach } from '@/lib/auth';
+import { currentMember } from '@/lib/authz';
 import { LoginForm } from './LoginForm';
 export const dynamic = 'force-dynamic';
 export const metadata = { title: 'Connexion' };
 export default async function LoginPage() {
-  if (await getSessionCoach()) redirect('/admin'); // already signed in (the footer link brings coaches here)
+  if (await currentMember()) redirect('/admin'); // already signed in (the footer link brings the team here); a member without a role stays here
   return (
     <div className="login-wrap">
       <div className="login-card card card-lg stack">

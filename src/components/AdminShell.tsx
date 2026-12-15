@@ -6,15 +6,18 @@ import { Icon, type IconName } from './admin-icons';
 import { NavProgress } from './NavProgress';
 
 // The frame of the coach space: menu on the left (a drawer on a phone), a thin top bar with the search, then the page.
-const GROUPS: { title: string; items: { href: string; label: string; icon: IconName; exact?: boolean; badge?: boolean }[] }[] = [
-  { title: 'Suivi', items: [{ href: '/admin', label: 'Tableau de bord', icon: 'dashboard', exact: true }, { href: '/admin/candidates', label: 'Candidates', icon: 'users', badge: true }] },
-  { title: 'Programme', items: [{ href: '/admin/events', label: 'Événements', icon: 'calendar' }, { href: '/admin/coaches', label: 'Coachs', icon: 'coach' }, { href: '/admin/articles', label: 'Articles', icon: 'file' }] },
-  { title: 'Réglages', items: [{ href: '/admin/settings', label: 'Paramètres', icon: 'sliders' }, { href: '/admin/emails', label: 'Emails', icon: 'mail' }] },
+export type AdminNav = { candidates: boolean; events: boolean; articles: boolean; emails: boolean; team: boolean; settings: boolean };
+type NavKey = keyof AdminNav;
+// each entry names the permission-backed key that lets her open it: the menu shows only the pages she can open
+const GROUPS: { title: string; items: { href: string; label: string; icon: IconName; needs: NavKey; exact?: boolean; badge?: boolean }[] }[] = [
+  { title: 'Suivi', items: [{ href: '/admin', label: 'Tableau de bord', icon: 'dashboard', needs: 'candidates', exact: true }, { href: '/admin/candidates', label: 'Candidates', icon: 'users', needs: 'candidates', badge: true }] },
+  { title: 'Programme', items: [{ href: '/admin/events', label: 'Événements', icon: 'calendar', needs: 'events' }, { href: '/admin/coaches', label: 'Équipe', icon: 'coach', needs: 'team' }, { href: '/admin/articles', label: 'Articles', icon: 'file', needs: 'articles' }] },
+  { title: 'Réglages', items: [{ href: '/admin/settings', label: 'Paramètres', icon: 'sliders', needs: 'settings' }, { href: '/admin/emails', label: 'Emails', icon: 'mail', needs: 'emails' }] },
 ];
 const WIDE = '(min-width: 900px)';
 
-export function AdminShell({ toProcess, coachName, initials, signOut, children }: {
-  toProcess: number; coachName: string; initials: string; signOut: ReactNode; children: ReactNode;
+export function AdminShell({ nav, toProcess, coachName, roleLabel, initials, signOut, children }: {
+  nav: AdminNav; toProcess: number; coachName: string; roleLabel: string; initials: string; signOut: ReactNode; children: ReactNode;
 }) {
   const path = usePathname();
   const [open, setOpen] = useState(false);
@@ -91,7 +94,7 @@ export function AdminShell({ toProcess, coachName, initials, signOut, children }
             <Icon name="close" size={22} />
           </button>
         </div>
-        {GROUPS.map((g) => (
+        {GROUPS.map((g) => ({ ...g, items: g.items.filter((it) => nav[it.needs]) })).filter((g) => g.items.length > 0).map((g) => (
           <div className="app-group" key={g.title}>
             <p className="app-group-title">{g.title}</p>
             {g.items.map((it) => {
@@ -108,7 +111,7 @@ export function AdminShell({ toProcess, coachName, initials, signOut, children }
         ))}
         <div className="app-user">
           <span className="app-avatar" aria-hidden="true">{initials}</span>
-          <span className="app-user-name"><strong>{coachName}</strong><span>Coach</span></span>
+          <span className="app-user-name"><strong>{coachName}</strong><span>{roleLabel}</span></span>
           {signOut}
         </div>
       </nav>
