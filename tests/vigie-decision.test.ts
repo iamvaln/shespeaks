@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { decide, REASON_LABELS, reasonLabel, type Changed } from '../src/lib/vigie-decision.ts';
+import { decide, mergeKept, REASON_LABELS, reasonLabel, type Changed } from '../src/lib/vigie-decision.ts';
 import type { VigieCheck, VigieReason } from '../src/lib/vigie.ts';
 
 const NEW: Changed = { isNew: true, email: false, phone: false, name: false };
@@ -88,4 +88,33 @@ test('every Vigie code has a coach label', () => {
   for (const c of ['email_invalid_syntax', 'email_domain_no_mail', 'email_disposable_domain', 'email_domain_typo', 'email_mailbox_not_found', 'email_catch_all', 'email_role_account', 'email_alias_of_existing_account', 'phone_invalid', 'phone_not_mobile', 'phone_known_disposable', 'phone_voip', 'phone_country_mismatch_ip', 'phone_already_used', 'ip_tor', 'ip_vpn', 'ip_datacenter', 'ip_velocity', 'impersonation', 'impersonation_lookalike'])
     assert.ok(REASON_LABELS[c]?.length > 0, c);
   assert.equal(reasonLabel('nouveau'), 'nouveau');
+});
+
+// ---- a re-check of some fields keeps what was said of the others -------------------------------------------------------------
+test('mergeKept: a name re-check with no reason keeps the stored ip flag', () => {
+  const m = mergeKept([{ code: 'ip_vpn', field: 'ip' }], { checkId: 'c2', verdict: 'allow', reasons: [] }, ['display_name']);
+  assert.deepEqual(m, { kept: { checkId: 'c2', verdict: 'review', reasons: [{ code: 'ip_vpn', field: 'ip' }] }, newReason: false });
+});
+
+test('mergeKept: a phone re-check that returns nothing replaces the stored phone reason', () => {
+  const m = mergeKept([{ code: 'phone_voip', field: 'phone' }], { checkId: 'c3', verdict: 'allow', reasons: [] }, ['phone']);
+  assert.deepEqual(m, { kept: { checkId: 'c3', verdict: 'allow', reasons: [] }, newReason: false });
+});
+
+test('mergeKept: a new reason on a re-checked field is new', () => {
+  const m = mergeKept([{ code: 'ip_vpn', field: 'ip' }], { checkId: 'c4', verdict: 'review', reasons: [{ code: 'phone_voip', field: 'phone' }] }, ['phone']);
+  assert.deepEqual(m.kept.reasons, [{ code: 'ip_vpn', field: 'ip' }, { code: 'phone_voip', field: 'phone' }]);
+  assert.equal(m.kept.verdict, 'review'); assert.equal(m.newReason, true);
+});
+
+test('mergeKept: the same reason found again is kept once and is not new', () => {
+  const stored = [{ code: 'phone_voip', field: 'phone' }, { code: 'ip_vpn', field: 'ip' }];
+  const m = mergeKept(stored, { checkId: 'c5', verdict: 'review', reasons: [{ code: 'ip_vpn', field: 'ip' }, { code: 'phone_voip', field: 'phone' }] }, ['phone']);
+  assert.deepEqual(m.kept.reasons, [{ code: 'ip_vpn', field: 'ip' }, { code: 'phone_voip', field: 'phone' }]);
+  assert.equal(m.newReason, false);
+});
+
+test('mergeKept: nothing stored (an unverified dossier) takes the new result', () => {
+  const m = mergeKept(null, { checkId: 'c6', verdict: 'review', reasons: [{ code: 'email_role_account', field: 'email' }] }, ['email']);
+  assert.deepEqual(m, { kept: { checkId: 'c6', verdict: 'review', reasons: [{ code: 'email_role_account', field: 'email' }] }, newReason: true });
 });

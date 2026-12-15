@@ -160,8 +160,11 @@ Migration `0027_vigie.sql` (le chantier des rôles, livré avant, prend `0026`),
 | `vigie_checked_at timestamp` | date de la vérification |
 | `vigie_cleared_at timestamp`, `vigie_cleared_by integer` | une coach a levé le « à vérifier » |
 
-Une nouvelle vérification acceptée remplace les quatre premières et remet `vigie_cleared_*` à `NULL` : une nouvelle raison redemande
-un regard. Une revérification **qui échoue** (Vigie injoignable) ne touche à rien : un dossier « à vérifier » le reste. Seul un
+Un nouveau dossier garde le résultat accepté tel quel. Pour un dossier existant, une revérification acceptée fusionne : les raisons
+gardées des champs qui n'ont pas été revérifiés restent, celles des champs revérifiés sont remplacées par les nouvelles, et le verdict
+vaut `review` s'il reste au moins une raison, sinon `allow` (le `check_id` et la date sont ceux de la revérification). `vigie_cleared_*`
+ne revient à `NULL` que si la revérification apporte une raison qui n'était pas gardée : une nouvelle raison redemande un regard, une
+simple modification du nom ne lève ni ne relance le « à vérifier ». Une revérification **qui échoue** (Vigie injoignable) ne touche à rien : un dossier « à vérifier » le reste. Seul un
 nouveau dossier créé pendant une panne a `vigie_verdict = NULL`.
 
 ### Ce que voient les coachs
@@ -239,6 +242,8 @@ Prises pour combler un manque, à relire :
 - le nom est revérifié quand il change ;
 - toute modification de coordonnée compte dans `checkChangeRate`, avant l'appel à Vigie ;
 - une revérification qui échoue ne touche pas aux colonnes `vigie_*` ;
+- une revérification acceptée fusionne avec les raisons gardées des autres champs (une modification du nom n'efface pas un
+  `ip_vpn`), et ne remet la levée d'une coach à zéro que si elle apporte une raison nouvelle ;
 - le seuil de rafale du client `shespeaks` dans Vigie passe à 30 par heure ;
 - `email_disposable_domain` donne le refus neutre recommandé par Vigie, et non plus « Utilise une adresse email que tu consultes
   durablement » ;

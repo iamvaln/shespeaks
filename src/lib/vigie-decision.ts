@@ -53,6 +53,25 @@ export function decide(i: { check: VigieCheck; changed: Changed; domainRule: 'al
   return { kind: 'accept', vigie: { checkId: check.checkId, verdict, reasons: reasons.map(({ code, field }) => ({ code, field })) } };
 }
 
+type KeptReason = { code: string; field: string };
+const sameReason = (a: KeptReason) => (b: KeptReason) => a.code === b.code && a.field === b.field;
+
+/**
+ * What an existing dossier keeps after a re-check of some of its fields (`recheckedFields`: Vigie's field names): the stored reasons
+ * of the other fields stay (a name edit must not wipe an earlier « à vérifier »), those of the re-checked fields give way to the new
+ * ones. `newReason`: the re-check found something not already stored, so a coach's clearance no longer holds.
+ */
+export function mergeKept(stored: KeptReason[] | null, next: KeptVigie, recheckedFields: string[]): { kept: KeptVigie; newReason: boolean } {
+  const before = stored ?? [];
+  const reasons: KeptReason[] = [];
+  for (const x of [...before.filter((s) => !recheckedFields.includes(s.field)), ...next.reasons])
+    if (!reasons.some(sameReason(x))) reasons.push({ code: x.code, field: x.field });
+  return {
+    kept: { checkId: next.checkId, verdict: reasons.length > 0 ? 'review' : 'allow', reasons },
+    newReason: next.reasons.some((x) => !before.some(sameReason(x))),
+  };
+}
+
 /** Coach-facing wording of each reason (admin screens). */
 export const REASON_LABELS: Record<string, string> = {
   email_invalid_syntax: 'adresse e-mail mal écrite',

@@ -57,6 +57,19 @@ test('save then clear', { skip }, async () => {
   assert.equal(store.needsReview(c), true);
 });
 
+test('keepClearance leaves a coach’s clearance as it is; the default resets it', { skip }, async () => {
+  const id = await newCandidate();
+  await store.saveVigieResult(id, { checkId: 'chk_k1', verdict: 'review', reasons: [{ code: 'ip_vpn', field: 'ip' }] });
+  await store.clearVigieReview(id, coachId);
+  await store.saveVigieResult(id, { checkId: 'chk_k2', verdict: 'review', reasons: [{ code: 'ip_vpn', field: 'ip' }] }, { keepClearance: true });
+  let c = await row(id);
+  assert.equal(c.vigie_check_id, 'chk_k2'); assert.ok(c.vigie_cleared_at); assert.equal(c.vigie_cleared_by, coachId);
+  assert.equal(store.needsReview(c), false);
+  await store.saveVigieResult(id, { checkId: 'chk_k3', verdict: 'review', reasons: [{ code: 'ip_vpn', field: 'ip' }] }, { keepClearance: false });
+  c = await row(id);
+  assert.equal(c.vigie_cleared_at, null); assert.equal(c.vigie_cleared_by, null); assert.equal(store.needsReview(c), true);
+});
+
 test('clear does nothing on allow', { skip }, async () => {
   const id = await newCandidate();
   await store.saveVigieResult(id, { checkId: 'chk_3', verdict: 'allow', reasons: [] });

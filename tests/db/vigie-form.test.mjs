@@ -317,3 +317,63 @@ test('the route passes keepEmail through and answers a refusal with 409', { skip
   assert.equal(refused.status, 409);
   assert.deepEqual(await refused.json(), { ok: false, errors: {}, fatal: 'signup_refused' });
 });
+
+// ---- a re-check of some fields keeps what was said of the others (fix round 1) ---------------------------------------------
+/** A dossier opened while Vigie flags her connection (ip_vpn): stored « à vérifier ». */
+const flagged = async (box, ip) => {
+  reply = () => answer('review', [['ip_vpn', 'ip', 'review']]);
+  const c = await dossier(profile(box), ip);
+  assert.deepEqual((await row(c.id)).vigie_reasons, [{ code: 'ip_vpn', field: 'ip' }]);
+  calls = []; reply = () => answer('allow');
+  return c;
+};
+
+test('a name change answered allow keeps the earlier ip flag', { skip }, async () => {
+  const { box, ip } = fresh();
+  const c = await flagged(box, ip);
+  const r = await diag.submitScreen(c, 'profile', profile(box, { P1: 'Awa Renommée' }), 'fr', ip);
+  assert.equal(r.ok, true, JSON.stringify(r));
+  const after = await row(c.id);
+  assert.equal(after.vigie_verdict, 'review');
+  assert.deepEqual(after.vigie_reasons, [{ code: 'ip_vpn', field: 'ip' }]);
+  assert.equal(after.vigie_check_id, checks()[0].out.check_id, 'the latest check is the one linked');
+});
+
+test('an email change through the code answered allow keeps the earlier ip flag', { skip }, async () => {
+  const { box, ip } = fresh();
+  const c = await flagged(box, ip);
+  const next = `${box}nv@example.org`;
+  assert.equal((await diag.submitScreen(c, 'profile', profile(box, { P4: next }), 'fr', ip)).fatal, 'code_needed');
+  const done = await diag.completeProfileWithCode(next, lastCode(), ip, false, c.id);
+  assert.equal(done.ok, true, JSON.stringify(done));
+  const after = await row(c.id);
+  assert.equal(after.email, next);
+  assert.equal(after.vigie_verdict, 'review');
+  assert.deepEqual(after.vigie_reasons, [{ code: 'ip_vpn', field: 'ip' }]);
+});
+
+test('a phone re-check that finds nothing lifts the earlier phone reason', { skip }, async () => {
+  const { box, ip } = fresh();
+  reply = () => answer('review', [['phone_voip', 'phone', 'review']]);
+  const c = await dossier(profile(box), ip);
+  reply = () => answer('allow');
+  assert.equal((await diag.submitScreen(c, 'profile', profile(box, { P3: '+237 699 112 233' }), 'fr', ip)).ok, true);
+  const after = await row(c.id);
+  assert.equal(after.vigie_verdict, 'allow'); assert.deepEqual(after.vigie_reasons, []);
+});
+
+test('a cleared review stays cleared when the re-check adds nothing new, and is reset when it does', { skip }, async () => {
+  const { box, ip } = fresh();
+  const c = await flagged(box, ip);
+  const [coach] = await raw`insert into coaches (name, email) values ('Coach', ${`coach-${box}@example.org`}) returning id`;
+  await (await import('../../src/lib/vigie-store.ts')).clearVigieReview(c.id, coach.id);
+  assert.equal((await diag.submitScreen(c, 'profile', profile(box, { P1: 'Awa Renommée' }), 'fr', ip)).ok, true);
+  let after = await row(c.id);
+  assert.equal(after.vigie_verdict, 'review'); assert.ok(after.vigie_cleared_at, 'nothing new: the clearance holds');
+  assert.equal(after.vigie_cleared_by, coach.id);
+  reply = () => answer('review', [['phone_voip', 'phone', 'review']]);
+  assert.equal((await diag.submitScreen(c, 'profile', profile(box, { P1: 'Awa Renommée', P3: '+237 699 112 233' }), 'fr', ip)).ok, true);
+  after = await row(c.id);
+  assert.deepEqual(after.vigie_reasons, [{ code: 'ip_vpn', field: 'ip' }, { code: 'phone_voip', field: 'phone' }]);
+  assert.equal(after.vigie_cleared_at, null, 'a new reason asks for a new look'); assert.equal(after.vigie_cleared_by, null);
+});
