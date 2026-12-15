@@ -80,15 +80,36 @@ export function clip(text: string, max: number): string {
 /** The site's share image, in the page's language, for any page without one of its own (static files, 1200 × 630, scripts/og-image.mjs). */
 export const defaultShareImage = (locale: Locale): string => (locale === 'en' ? '/og/shespeaks-en.jpg' : '/og/shespeaks.jpg');
 
+const SHARE_ALT: Record<Locale, string> = {
+  fr: 'SheSpeaks by Techies Connect’ : prends la parole sur les scènes de la tech.',
+  en: 'SheSpeaks by Techies Connect’: take the floor on tech stages.',
+};
+
+/**
+ * What every shared page says about the site (name, language, type) and the default image with its size and text, so LinkedIn and
+ * WhatsApp draw the card without fetching the image first. A page that sets its own `openGraph` spreads this first: Next.js replaces
+ * the layout's `openGraph` whole, it does not merge it.
+ */
+export function siteOpenGraph(locale: Locale, appUrl: string) {
+  const base = appUrl.replace(/\/+$/, '');
+  return {
+    type: 'website' as const,
+    siteName: 'SheSpeaks',
+    locale: locale === 'en' ? 'en_US' : 'fr_FR',
+    images: [{ url: `${base}${defaultShareImage(locale)}`, width: 1200, height: 630, alt: SHARE_ALT[locale] }],
+  };
+}
+
 /**
  * Title, description and image of a talk page when its link is shared (WhatsApp, LinkedIn). The portrait URL is absolute on the public
  * address: a relative one would be resolved against the server's own localhost and show no image.
  */
 
-export function shareMeta(t: { title: string; name: string; summary: string | null; testimonial: string | null; portraitId: number | null }, appUrl: string, locale: Locale) {
+export function shareMeta(t: { title: string; name: string; slug: string; summary: string | null; testimonial: string | null; portraitId: number | null }, appUrl: string, locale: Locale) {
   const title = `${t.title} · ${t.name}`;
   const description = clip(t.summary ?? t.testimonial ?? '', 160);
   const base = appUrl.replace(/\/+$/, '');
-  const images = [t.portraitId ? `${base}/api/talk-photos/${t.portraitId}` : `${base}${defaultShareImage(locale)}`];
-  return { title: { absolute: `${title} · SheSpeaks` }, description, openGraph: { title, description, images } };
+  const site = siteOpenGraph(locale, base);
+  const images = t.portraitId ? [`${base}/api/talk-photos/${t.portraitId}`] : site.images;
+  return { title: { absolute: `${title} · SheSpeaks` }, description, openGraph: { ...site, title, description, url: `${base}/talks/${t.slug}`, images } };
 }
