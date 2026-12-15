@@ -133,3 +133,21 @@ test('a production build refuses to start without a mail provider unless it says
   assert.ok(!names({ ...good, RESEND_API_KEY: undefined, DEPLOY_ENV: 'preprod' }).includes('error:RESEND_API_KEY'));
   assert.deepEqual(checkEnv({ ...good, DEPLOY_ENV: 'production' }, { production: true }).filter((i) => i.vars.includes('RESEND_API_KEY')), []);
 });
+
+test('vigie: required for the VPS deployments, optional elsewhere', () => {
+  const vigie = { VIGIE_URL: 'https://vigie.example.org', VIGIE_API_KEY: 'vk_123' };
+  const only = (env: Record<string, string | undefined>, production = true) => checkEnv(env, { production }).filter((i) => i.vars.some((v) => v.startsWith('VIGIE')));
+  for (const DEPLOY_ENV of ['production', 'preprod']) {
+    const missing = only({ ...good, DEPLOY_ENV });
+    assert.equal(missing.length, 1);
+    assert.equal(missing[0].level, 'error');
+    assert.deepEqual(missing[0].vars, ['VIGIE_URL', 'VIGIE_API_KEY']);
+    assert.deepEqual(only({ ...good, DEPLOY_ENV, ...vigie }), []);
+  }
+  assert.equal(only({ ...good, VIGIE_URL: vigie.VIGIE_URL }).at(0)?.level, 'error');
+  assert.equal(only({ ...good, VIGIE_API_KEY: vigie.VIGIE_API_KEY }).at(0)?.level, 'error');
+  assert.equal(only({ VIGIE_API_KEY: vigie.VIGIE_API_KEY }, false).at(0)?.level, 'error');
+  assert.equal(only({ ...good, ...vigie, VIGIE_URL: 'http://vigie.example.org' }).at(0)?.level, 'error');
+  assert.deepEqual(only({ ...good }), []);
+  assert.deepEqual(only({}, false), []);
+});

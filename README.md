@@ -207,7 +207,7 @@ The app validates its configuration (rules in `src/lib/env.ts`; it only ever rep
 - **In the admin**: Admin → Paramètres → *Configuration du serveur* shows what is still wrong.
 - **On demand**: `npm run check:env` (strict, reads `.env.local`).
 
-Errors: `DATABASE_URL`/`POSTGRES_URL`, `APP_URL` (if unset on Vercel, the Vercel-provided URL is used with a warning; localhost is an error), `SESSION_SECRET`, `CRON_SECRET`, and `SUPABASE_URL` + `SUPABASE_SERVICE_ROLE_KEY` on Vercel. Warnings: `RESEND_API_KEY` unset, test sender `resend.dev`, `ADMIN_EMAIL`, pooler port. With a key set, `MAIL_FROM` becomes an error if missing or invalid. Escape hatch: `SKIP_ENV_CHECK=true`.
+Errors: `DATABASE_URL`/`POSTGRES_URL`, `APP_URL` (if unset on Vercel, the Vercel-provided URL is used with a warning; localhost is an error), `SESSION_SECRET`, `CRON_SECRET`, and `SUPABASE_URL` + `SUPABASE_SERVICE_ROLE_KEY` on Vercel. Warnings: `RESEND_API_KEY` unset, test sender `resend.dev`, `ADMIN_EMAIL`, pooler port. With a key set, `MAIL_FROM` becomes an error if missing or invalid. `VIGIE_URL` + `VIGIE_API_KEY` (contact checks by Vigie): both or neither, an error if only one is set, an error if both are missing when `DEPLOY_ENV` is `production` or `preprod`, and an error if `VIGIE_URL` is not `https://` in production; empty everywhere else means the integration is disabled. On the VPS they live in `~/shespeaks/.env.production` and `~/shespeaks-preprod/.env.preprod`. Escape hatch: `SKIP_ENV_CHECK=true`.
 
 ## When a page is slow or fails (what the logs say)
 

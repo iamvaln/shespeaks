@@ -257,6 +257,7 @@ Fichier modèle : `.env.compose.example`. Aucune valeur entre guillemets.
 | `OPENAI_API_KEY` | Second fournisseur, facultatif : bouton « Suggérer avec OpenAI » (même consigne, mêmes contrôles). Vide = pas de bouton. | platform.openai.com (clé `sk-…`) ; vide en préproduction. |
 | `OPENAI_MODEL` | Modèle OpenAI utilisé. Vide = `gpt-5.5`. Changer de modèle : modifier la variable puis `dcprod up -d app`. | Facultatif. |
 | `STRICT_CONTACT_CHECKS` | Force (`1`) ou coupe (`0`) les contrôles de contact. Vide : actifs en production seulement. | Laisser vide. |
+| `VIGIE_URL`, `VIGIE_API_KEY` | Service Vigie, qui vérifie l'e-mail, le téléphone, l'IP et le nom saisis par les candidates. **Obligatoires** sur le VPS (le serveur refuse de démarrer sans elles), à renseigner ensemble ; `VIGIE_URL` en `https://`. Vides en local et en CI = intégration désactivée. | Vigie. À poser dans `~/shespeaks/.env.production` et `~/shespeaks-preprod/.env.preprod`. |
 | `BACKUP_R2_ACCOUNT_ID`, `BACKUP_R2_BUCKET` | Compte et compartiment R2 des sauvegardes. | Cloudflare (2.2). Production seulement. |
 | `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` | Jeton R2 (transmis au conteneur `backup` sous les noms `AWS_*`). | Cloudflare (2.2). Production seulement. |
 
