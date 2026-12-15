@@ -1,4 +1,4 @@
-// emailDomainAllowed follows the rules stored in email_domain_rules (with the 60 s cache cleared on change). Run: npm run test:db
+// domainRuleOf follows the rules stored in email_domain_rules (with the 60 s cache cleared on change). Run: npm run test:db
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -36,30 +36,31 @@ after(async () => {
   await admin.end();
 });
 
-test('the disposable list alone refuses yopmail and lets gmail through', { skip }, async () => {
-  assert.equal(await mod.emailDomainAllowed('x@yopmail.com'), false);
-  assert.equal(await mod.emailDomainAllowed('x@gmail.com'), true);
+test('without rules, no domain has a rule', { skip }, async () => {
+  assert.equal(await mod.domainRuleOf('x@yopmail.com'), null);
+  assert.equal(await mod.domainRuleOf('x@gmail.com'), null);
 });
 
 test('a block rule inserted in the table is followed once the cache is cleared', { skip }, async () => {
-  assert.equal(await mod.emailDomainAllowed('x@sub.example-bad.cm'), true);
+  assert.equal(await mod.domainRuleOf('x@sub.example-bad.cm'), null);
   await raw`insert into email_domain_rules (domain, kind) values ('example-bad.cm', 'block')`;
   mod.clearDomainRulesCache();
-  assert.equal(await mod.emailDomainAllowed('x@sub.example-bad.cm'), false);
-  assert.equal(await mod.emailDomainAllowed('x@example-bad.cm'), false);
+  assert.equal(await mod.domainRuleOf('x@sub.example-bad.cm'), 'block');
+  assert.equal(await mod.domainRuleOf('x@example-bad.cm'), 'block');
 });
 
-test('an allow rule lets a disposable domain through', { skip }, async () => {
-  await raw`insert into email_domain_rules (domain, kind) values ('yopmail.com', 'allow')`;
+test('an allow rule on a subdomain wins over the block rule of its parent', { skip }, async () => {
+  await raw`insert into email_domain_rules (domain, kind) values ('yopmail.com', 'block'), ('ok.yopmail.com', 'allow')`;
   mod.clearDomainRulesCache();
-  assert.equal(await mod.emailDomainAllowed('x@yopmail.com'), true);
+  assert.equal(await mod.domainRuleOf('x@yopmail.com'), 'block');
+  assert.equal(await mod.domainRuleOf('x@ok.yopmail.com'), 'allow');
 });
 
 test('rules are cached between calls until cleared', { skip }, async () => {
   mod.clearDomainRulesCache();
-  assert.equal(await mod.emailDomainAllowed('x@cached-one.cm'), true);
+  assert.equal(await mod.domainRuleOf('x@cached-one.cm'), null);
   await raw`insert into email_domain_rules (domain, kind) values ('cached-one.cm', 'block')`;
-  assert.equal(await mod.emailDomainAllowed('x@cached-one.cm'), true);
+  assert.equal(await mod.domainRuleOf('x@cached-one.cm'), null);
   mod.clearDomainRulesCache();
-  assert.equal(await mod.emailDomainAllowed('x@cached-one.cm'), false);
+  assert.equal(await mod.domainRuleOf('x@cached-one.cm'), 'block');
 });

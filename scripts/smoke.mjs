@@ -439,8 +439,6 @@ else {
   for (let i = 0; i < 4; i++) typos.push((await new Client().save('profile', profile('Limite Faute', { P4: `faute${RUN}@example.com`, P3: 'abc' }))).status);
   ok(typos.every((x) => x === 422), `creation limit: invalid screens answer 422 and are not counted (${typos.join(',')})`);
   ok((await new Client().start(profile('Limite Faute', { P4: `faute${RUN}@example.com` }))).json?.ok === true, 'creation limit: the corrected screen is then accepted');
-  const yop = await new Client().save('profile', profile('Limite Jetable', { P4: `jetable${RUN}@yopmail.com` }));
-  ok(yop.status === 422 && yop.json?.errors?.P4 === 'disposable_email', 'a disposable domain is refused before any code is sent');
 
   // changing the address of an existing candidate counts like starting with it (the reminders would go to the new address): a code to the
   // new address, at most 3 per mailbox and hour

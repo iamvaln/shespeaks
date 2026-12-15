@@ -243,7 +243,7 @@ Fichier modèle : `.env.compose.example`. Aucune valeur entre guillemets.
 | Variable | Rôle | D'où vient la valeur |
 |---|---|---|
 | `STACK` | Nom du projet Compose (préfixe des conteneurs, volumes, réseaux et routes Traefik). `shespeaks` ou `shespeaks-preprod`. Les garde-fous de `deploy.yml` et de `ops/cutover-remote.sh` s'arrêtent si le projet annoncé diffère. | Fixe. |
-| `DEPLOY_ENV` | `production` ou `preprod`. Active les contrôles de contact stricts en production. | Fixe. |
+| `DEPLOY_ENV` | `production` ou `preprod`. | Fixe. |
 | `APP_DOMAIN` | Domaine routé par Traefik. | DNS (2.1). |
 | `APP_URL` | URL publique, utilisée dans les liens des mails. Pas de `localhost` (le serveur refuse de démarrer). | `https://` + `APP_DOMAIN`. |
 | `IMAGE_TAG` | Tag des images. **Absent des fichiers du VPS** : `deploy.yml` l'exporte. `IMAGE_TAG=local` du modèle est réservé aux essais en local (`docker-compose.local.yml`). | Le déploiement. |
@@ -256,7 +256,6 @@ Fichier modèle : `.env.compose.example`. Aucune valeur entre guillemets.
 | `ANTHROPIC_API_KEY` | Suggestions de titres par Claude. Vide = le bouton « Suggérer avec Claude » n'apparaît pas. | Vercel (production) ; vide en préproduction. |
 | `OPENAI_API_KEY` | Second fournisseur, facultatif : bouton « Suggérer avec OpenAI » (même consigne, mêmes contrôles). Vide = pas de bouton. | platform.openai.com (clé `sk-…`) ; vide en préproduction. |
 | `OPENAI_MODEL` | Modèle OpenAI utilisé. Vide = `gpt-5.5`. Changer de modèle : modifier la variable puis `dcprod up -d app`. | Facultatif. |
-| `STRICT_CONTACT_CHECKS` | Force (`1`) ou coupe (`0`) les contrôles de contact. Vide : actifs en production seulement. | Laisser vide. |
 | `VIGIE_URL`, `VIGIE_API_KEY` | Service Vigie, qui vérifie l'e-mail, le téléphone, l'IP et le nom saisis par les candidates. **Obligatoires** sur le VPS (le serveur refuse de démarrer sans elles), à renseigner ensemble ; `VIGIE_URL` en `https://`. Vides en local et en CI = intégration désactivée. | Vigie. À poser dans `~/shespeaks/.env.production` et `~/shespeaks-preprod/.env.preprod`. |
 | `BACKUP_R2_ACCOUNT_ID`, `BACKUP_R2_BUCKET` | Compte et compartiment R2 des sauvegardes. | Cloudflare (2.2). Production seulement. |
 | `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` | Jeton R2 (transmis au conteneur `backup` sous les noms `AWS_*`). | Cloudflare (2.2). Production seulement. |

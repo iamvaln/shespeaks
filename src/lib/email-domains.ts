@@ -1,8 +1,6 @@
-// Disposable and blocked email domains. Applied when a dossier is created or an email is changed, never when signing in.
-// The disposable list is a data file refreshed by hand (scripts/update-disposable-domains.mjs); admin rules live in email_domain_rules.
+// Admin domain rules (email_domain_rules: block / allow). Vigie judges the rest; these rules are applied on top of its verdict.
 import { domainToASCII } from 'node:url';
 import { all } from './db.ts';
-import disposableList from '../data/disposable-domains.json' with { type: 'json' }; // bundled by Next, read by node alike
 
 export type DomainRule = { domain: string; kind: 'block' | 'allow' };
 
@@ -22,20 +20,6 @@ export function matchesDomain(domain: string, rule: string): boolean {
   return domain === rule || domain.endsWith(`.${rule}`);
 }
 
-/** An `allow` rule matching wins; otherwise a matching `block` rule or disposable entry (the domain or a parent) refuses. */
-export function pureDomainVerdict(domain: string, rules: readonly DomainRule[], disposable: ReadonlySet<string>): 'ok' | 'refused' {
-  if (rules.some((r) => r.kind === 'allow' && matchesDomain(domain, r.domain))) return 'ok';
-  if (rules.some((r) => r.kind === 'block' && matchesDomain(domain, r.domain))) return 'refused';
-  const labels = domain.split('.');
-  for (let i = 0; i < labels.length; i++) if (disposable.has(labels.slice(i).join('.'))) return 'refused';
-  return 'ok';
-}
-
-let disposableSet: ReadonlySet<string> | null = null;
-export function disposableDomains(): ReadonlySet<string> {
-  return (disposableSet ??= new Set<string>(disposableList));
-}
-
 const CACHE_MS = 60_000;
 let cache: { at: number; rules: DomainRule[] } | null = null;
 
@@ -50,13 +34,6 @@ export async function loadDomainRules(): Promise<DomainRule[]> {
   const rules = await all<DomainRule>('SELECT domain, kind FROM email_domain_rules');
   cache = { at: Date.now(), rules };
   return rules;
-}
-
-/** False when the address's domain is disposable or blocked (and not allowed by an exception). */
-export async function emailDomainAllowed(email: string): Promise<boolean> {
-  const domain = domainOf(email);
-  if (!domain) return true; // an unreadable address is the format check's business
-  return pureDomainVerdict(domain, await loadDomainRules(), disposableDomains()) === 'ok';
 }
 
 /** The admin rule that applies to a domain: a matching `allow` wins over a matching `block`; null when none matches. */
