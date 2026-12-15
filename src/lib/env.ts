@@ -45,6 +45,9 @@ export function resolveAppUrl(env: Env): { url: string; source: 'APP_URL' | 'ver
 }
 
 const PLACEHOLDER = /^(change-?me|changeme|xxx+|your[-_ ].*|\[.*\])?$/i;
+/** Only a stack that says it is preprod (DEPLOY_ENV=preprod: the VPS preprod, CI) may run a production build without a mail provider. */
+export const declaredPreprod = (env: Env): boolean => (env.DEPLOY_ENV ?? '').trim().toLowerCase() === 'preprod';
+
 const isSet = (v: string | undefined) => !!v && !PLACEHOLDER.test(v.trim());
 
 export function checkEnv(env: Env, opts: { production: boolean }): EnvIssue[] {
@@ -61,11 +64,27 @@ export function checkEnv(env: Env, opts: { production: boolean }): EnvIssue[] {
     add('warn', ['DATABASE_URL'], 'Sur Vercel, utilise le Transaction pooler de Supabase (port 6543) : les connexions directes (5432) saturent la base en serverless.');
   }
 
+  // --- Vigie: contact verification ----------------------------------------------------------------------------
+  // Fail closed like the mail provider: required in every production run, whatever DEPLOY_ENV says (absent, « prod », another case),
+  // and preprod included (it is where Vigie is tried before production). Outside a production run (dev, tests) it is required only
+  // when the stack says it is a deployment; otherwise the integration is simply off.
+  const vigieUrl = isSet(env.VIGIE_URL);
+  const vigieKey = isSet(env.VIGIE_API_KEY);
+  const deployEnv = (env.DEPLOY_ENV ?? '').trim().toLowerCase();
+  const deployed = opts.production || deployEnv === 'production' || deployEnv === 'preprod' || (env.VERCEL_ENV ?? '').trim().toLowerCase() === 'production';
+  if (vigieUrl !== vigieKey) {
+    add('error', ['VIGIE_URL', 'VIGIE_API_KEY'], 'À renseigner ensemble ou pas du tout : il en manque une, les contrôles de contact seraient désactivés.');
+  } else if (!vigieUrl) {
+    if (deployed) add('error', ['VIGIE_URL', 'VIGIE_API_KEY'], 'Manquantes. En production et en préprod (VPS ou Vercel), les contrôles de contact passent par Vigie : sans elles, aucune adresse ni aucun numéro ne serait vérifié.');
+  } else if (opts.production && !/^https:\/\/.+/i.test(env.VIGIE_URL!.trim())) {
+    add('error', ['VIGIE_URL'], 'Doit commencer par https:// : la clé API passe dans chaque appel.');
+  }
+
   if (!opts.production) return out; // everything below only matters when real users are involved
 
   // --- public URL ------------------------------------------------------------------
   const app = resolveAppUrl(env);
-  if (app.source === 'default') add('error', ['APP_URL'], 'Manquante. Les liens des emails (reprise du parcours, connexion des coachs) pointeraient vers localhost.');
+  if (app.source === 'default') add('error', ['APP_URL'], 'Manquante. Les liens des emails (reprise du parcours, connexion de l’équipe) pointeraient vers localhost.');
   else if (/localhost|127\.0\.0\.1/.test(app.url)) add('error', ['APP_URL'], 'Pointe vers localhost en production : les liens envoyés par email ne fonctionneraient pas pour les candidates.');
   else if (app.source === 'vercel') add('warn', ['APP_URL'], `Non renseignée : les liens des emails utiliseront ${app.url}. Renseigne APP_URL avec ton vrai domaine.`);
   else if (!/^https:\/\//i.test(app.url)) add('warn', ['APP_URL'], 'Doit commencer par https://.');
@@ -87,12 +106,14 @@ export function checkEnv(env: Env, opts: { production: boolean }): EnvIssue[] {
     add('error', ['SUPABASE_URL'], 'Doit être l’URL du projet, par exemple https://xxxx.supabase.co');
   }
 
-  // --- first coach -------------------------------------------------------------------
-  if (!isSet(env.ADMIN_EMAIL)) add('warn', ['ADMIN_EMAIL'], 'Non renseigné : tant qu’aucune coach n’existe, personne ne peut se connecter à l’espace coach. (À ignorer une fois la première coach créée.)');
+  // --- first account -------------------------------------------------------------------
+  if (!isSet(env.ADMIN_EMAIL)) add('warn', ['ADMIN_EMAIL'], 'Non renseigné : tant que personne n’a de compte, personne ne peut se connecter à l’espace de l’équipe. (À ignorer une fois le premier compte créé.)');
 
   // --- email (Resend) -------------------------------------------------------------------
-  if (!isSet(env.RESEND_API_KEY)) {
-    add('warn', ['RESEND_API_KEY'], 'Non renseignée : les confirmations, relances et notifications aux coachs sont seulement enregistrées dans la page Emails, jamais envoyées. Les liens de connexion des coachs ne seront pas livrés.');
+  if (!isSet(env.RESEND_API_KEY) && !declaredPreprod(env)) {
+    add('error', ['RESEND_API_KEY'], 'Obligatoire en production : sans fournisseur, les emails ne partiraient pas et les codes de connexion s’écriraient dans les journaux du serveur.');
+  } else if (!isSet(env.RESEND_API_KEY)) {
+    add('warn', ['RESEND_API_KEY'], 'Non renseignée : les confirmations, relances et notifications à l’équipe sont seulement enregistrées dans la page Emails, jamais envoyées. Les codes de connexion de l’équipe ne seront pas livrés.');
   } else {
     if (!/^re_/.test(env.RESEND_API_KEY!.trim())) add('error', ['RESEND_API_KEY'], 'Les clés API Resend commencent par « re_ » (tableau de bord Resend → API Keys).');
     const from = env.MAIL_FROM?.trim();
@@ -101,11 +122,11 @@ export function checkEnv(env: Env, opts: { production: boolean }): EnvIssue[] {
     else if (!/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]{2,}$/.test(addr)) add('error', ['MAIL_FROM'], 'Adresse d’expéditeur non valide. Format attendu : SheSpeaks <no-reply@tondomaine.com>');
     else if (/@resend\.dev$/i.test(addr)) add('warn', ['MAIL_FROM'], 'resend.dev est l’expéditeur de test de Resend : il ne peut écrire qu’à l’adresse de ton propre compte Resend. Vérifie ton domaine et utilise-le ici.');
     if (env.MAIL_REPLY_TO?.trim() && !/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]{2,}$/.test((/<([^>]+)>/.exec(env.MAIL_REPLY_TO)?.[1] ?? env.MAIL_REPLY_TO).trim())) {
-      add('warn', ['MAIL_REPLY_TO'], 'Adresse non valide : les réponses n’atteindraient aucune coach.');
+      add('warn', ['MAIL_REPLY_TO'], 'Adresse non valide : les réponses n’atteindraient personne dans l’équipe.');
     }
   }
 
-  // --- AI title suggestions for the coaches (optional) ------------------------------------------------------------------
+  // --- AI title suggestions for the team (optional) ------------------------------------------------------------------
   if (!isSet(env.ANTHROPIC_API_KEY)) {
     add('warn', ['ANTHROPIC_API_KEY'], 'Non renseignée : les suggestions de titres par IA sont désactivées (le bouton « Suggérer avec l’IA » n’apparaît pas sur les fiches).');
   } else if (!/^sk-ant-/.test(env.ANTHROPIC_API_KEY!.trim())) {

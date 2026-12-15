@@ -4,7 +4,7 @@ Interest form and coaching platform for women in tech (front office) + coach fol
 `SheSpeaks-Specification-plateforme.pdf` and the brand guide. See [`PLAN.md`](PLAN.md) for the build checklist.
 
 - **Front office** (`/`): home → interest form (profile, experience, project, then the two screens of branch A/B/C/D) → confirmation + personalised roadmap, where the speaker photo is added when she prepares her submission. FR/EN, mobile first, no account, autosave at every screen, resume from any browser by signing in with her email and a one-time code (`/acces`).
-- **Admin** (`/admin`): passwordless coach login, dashboard, candidates list + fiche (answers, topic tracks review, subject, review grid, roadmap preview, status history, notes, photos), DevFest calendar, coaches, settings, email log.
+- **Admin** (`/admin`): passwordless coach login, dashboard, candidates list + fiche (answers, topic tracks review, subject, review grid, roadmap preview, status history, notes, photos), DevFest calendar, team (roles admin and coach, see *Team access*), settings, email log.
 
 ## Public site
 
@@ -38,9 +38,18 @@ npm test                        # unit tests (pure logic)
 node scripts/smoke.mjs          # API journey for the 4 branches (server must be running, and the form must offer 'douala': a dated, future event, and no past interest deadline. The seed's Douala date is 2026-11-28; CI moves it with: update devfest_events set event_date = to_char(current_date + 60, 'YYYY-MM-DD') where city = 'douala'); add SESSION_SECRET=<the server's secret> to run the coach-space checks too
 ```
 
+To run the smoke test against a local dev server, blank the outside providers when starting it: `next dev` also loads `.env`, and an
+empty variable wins over it, so a local run never sends an email, writes to Supabase, calls a model or asks Vigie:
+
+```bash
+RESEND_API_KEY= SUPABASE_URL= SUPABASE_SERVICE_ROLE_KEY= ANTHROPIC_API_KEY= OPENAI_API_KEY= VIGIE_URL= VIGIE_API_KEY= \
+  DATABASE_URL=<local db> SESSION_SECRET=<secret> APP_URL=http://localhost:3005 npx next dev -p 3005
+BASE=http://localhost:3005 SESSION_SECRET=<same secret> DATABASE_URL=<same db> node scripts/smoke.mjs
+```
+
 Without `SUPABASE_URL`, photos are stored in `./data/uploads` (dev only).
 
-Contact checks (first form screen): the email is required everywhere; on the **production deployment only** (`VERCEL_ENV=production`) the WhatsApp number must also be a real mobile number in international format (checked with libphonenumber) and the email's domain must be able to receive mail (MX, then address record; only a definitive "no such domain/record" refuses: a slow DNS never blocks anyone). Previews, CI and local runs accept test numbers and `@example.com`. `STRICT_CONTACT_CHECKS=1` (or `0`) forces the checks on (or off) anywhere. Without `RESEND_API_KEY`, emails are only recorded in Admin → Emails. The first coach logs in at `/admin/login` with an emailed one-time link (in dev without Resend, the link is shown on screen).
+Contact checks (first form screen): the email is required everywhere, and [Vigie](docs/superpowers/specs/2026-12-14-integration-vigie-design.md) judges every new or changed email, WhatsApp number, IP and display name (typo in a domain, domain that takes no mail, disposable address, number validity and line type, impersonation, bursts). Only the reasons that help the candidate are shown; any other refusal is a neutral message, and a Vigie failure (timeout, network, non-2xx) never blocks anyone. The integration is **disabled when `VIGIE_URL` and `VIGIE_API_KEY` are both empty** (local runs, the database tests): nothing is checked then beyond the format. Any production run requires them (see the environment check below); CI points them at `https://127.0.0.1:9`, an address that refuses at once, so its smoke tests exercise the fail-open path without reaching a real Vigie. The admin's domain rules (Admin → email domains, `block` or `allow`) apply on top of Vigie's verdict: a `block` refuses a new or changed address before Vigie is asked; an `allow` lifts Vigie's domain reasons (disposable, no mail, typo). The preprod talks to Vigie's preprod and checks for real: `@example.com` and `+237 612 345 678` are refused, so add each test address to the allow list of the `shespeaks` client in Vigie's preprod and have testers enter a real mobile number. Without `RESEND_API_KEY`, emails are only recorded in Admin → Emails. The first coach logs in at `/admin/login` with an emailed one-time link (in dev without Resend, the link is shown on screen).
 
 ## Database, CI and deployments
 
@@ -79,6 +88,34 @@ One-time setup (repository owner):
 3. Optionally protect `main` and `develop` (require the *CI* check).
 
 Preprod and production each have their own Postgres container on the VPS (see *Deploy*). A push to `develop` migrates the preprod database; a `v*` tag runs the `migrate` service on the production database before `up -d` starts the new code, so for a moment the **previous** release runs on the new schema. Keep migrations additive: a column or table the code stops reading is dropped in a migration of a **later** release than the code that stops reading it (e.g. `0024_token_nullable.sql`, then `0025_drop_plaintext_tokens.sql`).
+
+## Team access: roles and permissions
+
+Two roles, **admin** and **coach**, which one person can hold together. The roles and what each allows are fixed in code
+(`src/lib/permissions.ts`); only **who holds them** is decided in the admin, in table `team_roles` (migration `0026_team_roles.sql`).
+
+| Role | Permissions | Reach |
+|---|---|---|
+| coach | `candidates.view`, `candidates.follow`, `candidates.message`, `candidates.subject`, `candidates.photos`, `talks.prepare` | her own candidates only (`candidates.coach_id` = her id) |
+| admin | the six above, plus `talks.publish`, `candidates.admit_late`, `candidates.assign`, `candidates.change_email`, `candidates.delete`, `events.manage`, `articles.manage`, `emails.view`, `settings.manage`, `domains.manage`, `team.view`, `team.invite`, `team.toggle`, `roles.assign` | every candidate |
+
+**Where to assign them:** Admin → **Équipe** (`/admin/coaches`, needs `team.view`). Inviting someone (`team.invite`) sets their roles
+(coach ticked by default); the roles of a member are changed there too (`roles.assign`). Two changes are refused: taking the admin
+role from the **last active admin** (« Il faut au moins un admin actif. »), and leaving an active person **with no role** (deactivate
+her instead). An active member without any role cannot sign in. Deactivating someone, or taking the coach role away, puts her
+candidates back « À attribuer ». A new candidate is born unassigned; whoever holds `candidates.assign` chooses her coach in the
+fiche's « Suivi » card. The seed (`ADMIN_EMAIL`) and the first sign-in with `ADMIN_EMAIL` on an empty team make that first member admin and coach.
+
+**How it is enforced:** `src/lib/authz.ts` is the one place that decides. Every server action starts with `gate` / `gateCandidate`
+and stops on null at once; every admin page with `pageGate` / `pageGateCandidate` (the panel layout alone with `currentMember`, then a
+stop on null); every team API route with `currentMember` and then `can` / `canCandidate` (or the candidate's own session, for her
+photos). Lists and counts are filtered with `scopeOf`. Refusal by default, and never « forbidden »: a page out of reach is a 404, an
+action answers « Candidate introuvable » or « Introuvable », an API route 404, exactly as for something that does not exist. Hiding a
+button is never the check. `tests/authz-guard.test.ts` reads every `'use server'` file of `src`, every route of `src/app` and every page, layout,
+template and default of `src/app/admin`, deny by default (a short named list of exceptions: sign-in, candidate routes and actions,
+cron, health, old links). It fails when one reaches data before the check, exports anything in a form it does not read, or when a
+permission is unused or unknown.
+The smoke test signs in a coach-only member and checks the admin pages and someone else's candidate answer 404.
 
 ## Coach login: rate limits
 
@@ -170,7 +207,7 @@ The app validates its configuration (rules in `src/lib/env.ts`; it only ever rep
 - **In the admin**: Admin → Paramètres → *Configuration du serveur* shows what is still wrong.
 - **On demand**: `npm run check:env` (strict, reads `.env.local`).
 
-Errors: `DATABASE_URL`/`POSTGRES_URL`, `APP_URL` (if unset on Vercel, the Vercel-provided URL is used with a warning; localhost is an error), `SESSION_SECRET`, `CRON_SECRET`, and `SUPABASE_URL` + `SUPABASE_SERVICE_ROLE_KEY` on Vercel. Warnings: `RESEND_API_KEY` unset, test sender `resend.dev`, `ADMIN_EMAIL`, pooler port. With a key set, `MAIL_FROM` becomes an error if missing or invalid. Escape hatch: `SKIP_ENV_CHECK=true`.
+Errors: `DATABASE_URL`/`POSTGRES_URL`, `APP_URL` (if unset on Vercel, the Vercel-provided URL is used with a warning; localhost is an error), `SESSION_SECRET`, `CRON_SECRET`, and `SUPABASE_URL` + `SUPABASE_SERVICE_ROLE_KEY` on Vercel. Warnings: `RESEND_API_KEY` unset, test sender `resend.dev`, `ADMIN_EMAIL`, pooler port. With a key set, `MAIL_FROM` becomes an error if missing or invalid. `VIGIE_URL` + `VIGIE_API_KEY` (contact checks by Vigie): both or neither, an error if only one is set, an error if both are missing in any production run (`NODE_ENV=production`, any Vercel build including previews, `--strict`), whatever `DEPLOY_ENV` says, preprod included, and also outside a production run when `DEPLOY_ENV` is `production` or `preprod` (any case, spaces trimmed) or `VERCEL_ENV=production`; an error if `VIGIE_URL` is not `https://` in production. Empty in a local dev run means the integration is disabled. On the VPS they live in `~/shespeaks/.env.production` and `~/shespeaks-preprod/.env.preprod`; on Vercel, set them for Production (`VERCEL_ENV=production`) and for Preview. Escape hatch: `SKIP_ENV_CHECK=true`.
 
 ## When a page is slow or fails (what the logs say)
 

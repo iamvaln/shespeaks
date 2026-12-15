@@ -119,6 +119,9 @@
 
 .a-kpis { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
 @media (min-width: 700px) { .a-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+/* a fourth figure (« À attribuer », for whoever assigns): two by two, then one row on a wide screen */
+@media (min-width: 700px) { .a-kpis.is-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (min-width: 1200px) { .a-kpis.is-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
 .a-kpi { display: flex; flex-direction: column; gap: 6px; padding: 22px 24px; border-radius: 16px; background: var(--surface-raised); border: 1px solid var(--line); }
 .a-kpi p { margin: 0; }
 .a-kpi .n { font-size: 56px; line-height: 60px; font-weight: 800; font-stretch: 112%; }

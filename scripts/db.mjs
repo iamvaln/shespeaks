@@ -107,8 +107,10 @@ async function seed(sql) {
   const admin = process.env.ADMIN_EMAIL?.trim().toLowerCase();
   const [{ n }] = await sql`select count(*)::int as n from coaches`;
   if (n === 0 && admin) {
-    await sql`insert into coaches (name,email) values (${process.env.ADMIN_NAME || 'Coach'}, ${admin}) on conflict (email) do nothing`;
-    log(`seed: first coach created (${admin})`);
+    const [first] = await sql`insert into coaches (name,email) values (${process.env.ADMIN_NAME || 'Coach'}, ${admin}) on conflict (email) do nothing returning id`;
+    // the first person is admin and coach, given by nobody (the same as the first start in src/lib/auth.ts)
+    if (first) await sql`insert into team_roles (coach_id, role) values (${first.id}, 'admin'), (${first.id}, 'coach') on conflict do nothing`;
+    log(`seed: first coach created (${admin}), admin and coach`);
   } else {
     log(n > 0 ? `seed: coaches already exist (${n}), first coach not touched` : 'seed: ADMIN_EMAIL not set, no first coach created (the first login with ADMIN_EMAIL creates that coach)');
   }

@@ -1,5 +1,5 @@
 // Email sending via Resend (https://resend.com), or logged-only when RESEND_API_KEY is not set, + bilingual templates.
-import { logText, logSubject } from './maillog.ts';
+import { logText, logSubject, consoleLine } from './maillog.ts';
 import crypto from 'node:crypto';
 import { after } from 'next/server.js';
 import { get, run } from './db.ts';
@@ -84,8 +84,9 @@ export async function sendMail(m: Mail): Promise<'sent' | 'logged' | 'failed'> {
       console.error('[mail] failed', m.kind, m.to, error);
     }
   } else {
-    // Local development only (no mail provider): the raw message, code included, is how a developer reads the code. email_log below never has it.
-    console.log(`[mail:logged] ${m.kind} → ${m.to}\n  ${m.subject}\n  ${logText(m).split('\n').join('\n  ')}`);
+    // No mail provider (local development, preprod, CI): the message, code included, is how a developer reads the code. Never on the
+    // production stack, which also refuses to start without a provider (env.ts). email_log below never has the code.
+    console.log(consoleLine(m, process.env));
   }
   try {
     await run('INSERT INTO email_log (kind,to_addr,subject,body_text,status,error,candidate_id,provider_id) VALUES (?,?,?,?,?,?,?,?)', m.kind, m.to, logSubject(m), logText(m), status, error, m.candidateId ?? null, providerId);
@@ -244,20 +245,20 @@ export function candidateReminder(c: { name: string }, resumeUrl: string, loc: L
 export function candidateChoiceSent(name: string, url: string, loc: Locale): Built {
   const build = buildFor(loc);
   return loc === 'fr'
-    ? build('Ta coach te propose des sujets', { heading: `${first(name)}, choisis ton sujet`, paragraphs: ['Ta coach SheSpeaks a préparé des sujets pour toi, avec pour chacun la raison pour laquelle il te correspond.', 'Choisis celui que tu préfères, ou dis-nous si aucun ne te convient : on t’en proposera d’autres.'], cta: { label: 'Voir les sujets', url } })
-    : build('Your coach suggests topics for you', { heading: `${first(name)}, pick your topic`, paragraphs: ['Your SheSpeaks coach has prepared topics for you, each with why it suits you.', 'Pick your favourite, or tell us if none fits: we will suggest others.'], cta: { label: 'See the topics', url } });
+    ? build('L’équipe SheSpeaks te propose des sujets', { heading: `${first(name)}, choisis ton sujet`, paragraphs: ['L’équipe SheSpeaks a préparé des sujets pour toi, avec pour chacun la raison pour laquelle il te correspond.', 'Choisis celui que tu préfères, ou dis-nous si aucun ne te convient : on t’en proposera d’autres.'], cta: { label: 'Voir les sujets', url } })
+    : build('The SheSpeaks team suggests topics for you', { heading: `${first(name)}, pick your topic`, paragraphs: ['The SheSpeaks team has prepared topics for you, each with why it suits you.', 'Pick your favourite, or tell us if none fits: we will suggest others.'], cta: { label: 'See the topics', url } });
 }
 export function candidateSubjectSent(name: string, url: string, loc: Locale): Built {
   const build = buildFor(loc);
   return loc === 'fr'
-    ? build('Ton sujet ajusté est prêt : dis-nous s’il te convient', { heading: `${first(name)}, ton sujet a été ajusté`, paragraphs: ['Ta coach a retravaillé ton sujet : titre, résumé, ce qui a changé et pourquoi, et des conseils pour l’aborder sur scène.', 'Approuve-le, ou demande des changements en expliquant ce que tu souhaites.'], cta: { label: 'Voir mon sujet', url } })
-    : build('Your adjusted topic is ready: tell us if it works for you', { heading: `${first(name)}, your topic has been adjusted`, paragraphs: ['Your coach reworked your topic: title, abstract, what changed and why, and tips to approach it on stage.', 'Approve it, or ask for changes and explain what you would like.'], cta: { label: 'See my topic', url } });
+    ? build('Ton sujet ajusté est prêt : dis-nous s’il te convient', { heading: `${first(name)}, ton sujet a été ajusté`, paragraphs: ['L’équipe SheSpeaks a retravaillé ton sujet : titre, résumé, ce qui a changé et pourquoi, et des conseils pour l’aborder sur scène.', 'Approuve-le, ou demande des changements en expliquant ce que tu souhaites.'], cta: { label: 'Voir mon sujet', url } })
+    : build('Your adjusted topic is ready: tell us if it works for you', { heading: `${first(name)}, your topic has been adjusted`, paragraphs: ['The SheSpeaks team reworked your topic: title, abstract, what changed and why, and tips to approach it on stage.', 'Approve it, or ask for changes and explain what you would like.'], cta: { label: 'See my topic', url } });
 }
 export function candidatePhotoRequested(name: string, url: string, loc: Locale, comment: string): Built {
   const build = buildFor(loc);
   return loc === 'fr'
-    ? build('Une nouvelle photo, s’il te plaît', { heading: `${first(name)}, encore une photo`, paragraphs: ['Ta coach te demande une nouvelle photo de speaker :', comment], cta: { label: 'Ajouter une photo', url } })
-    : build('A new photo, please', { heading: `${first(name)}, one more photo`, paragraphs: ['Your coach asks for a new speaker photo:', comment], cta: { label: 'Add a photo', url } });
+    ? build('Une nouvelle photo, s’il te plaît', { heading: `${first(name)}, encore une photo`, paragraphs: ['L’équipe SheSpeaks te demande une nouvelle photo de speaker :', comment], cta: { label: 'Ajouter une photo', url } })
+    : build('A new photo, please', { heading: `${first(name)}, one more photo`, paragraphs: ['The SheSpeaks team asks for a new speaker photo:', comment], cta: { label: 'Add a photo', url } });
 }
 export function candidateReadyToSubmit(name: string, url: string, loc: Locale, i: { title: string; abstract: string; cfpUrl: string | null; cfpLabel: string | null; deadline: string | null }): Built {
   const build = buildFor(loc);
@@ -271,8 +272,8 @@ export function candidateReadyToSubmit(name: string, url: string, loc: Locale, i
 export function candidateProposalReminder(name: string, url: string, loc: Locale): Built {
   const build = buildFor(loc);
   return loc === 'fr'
-    ? build('Ta coach attend ta réponse', { heading: `${first(name)}, un petit rappel`, paragraphs: ['Ta coach t’a envoyé une proposition il y a deux jours. Réponds-lui depuis ton espace pour avancer vers ta candidature.'], cta: { label: 'Voir la proposition', url } })
-    : build('Your coach is waiting for your answer', { heading: `${first(name)}, a quick reminder`, paragraphs: ['Your coach sent you a proposal two days ago. Answer from your space to move towards your application.'], cta: { label: 'See the proposal', url } });
+    ? build('L’équipe SheSpeaks attend ta réponse', { heading: `${first(name)}, un petit rappel`, paragraphs: ['L’équipe SheSpeaks t’a envoyé une proposition il y a deux jours. Réponds-nous depuis ton espace pour avancer vers ta candidature.'], cta: { label: 'Voir la proposition', url } })
+    : build('The SheSpeaks team is waiting for your answer', { heading: `${first(name)}, a quick reminder`, paragraphs: ['The SheSpeaks team sent you a proposal two days ago. Answer from your space to move towards your application.'], cta: { label: 'See the proposal', url } });
 }
 // ---- calendar reminders (closing of the form, exchanges, submission) -------------------------------------------------------------
 const inDays = (n: number, loc: Locale) => (loc === 'fr' ? (n <= 0 ? 'ce soir' : n === 1 ? 'demain' : `dans ${n} jours`) : n <= 0 ? 'tonight' : n === 1 ? 'tomorrow' : `in ${n} days`);
@@ -310,8 +311,8 @@ export function candidateClosingReminder(c: { name: string }, resumeUrl: string,
 /** She has to answer her coach (choose a topic, approve a subject, add a photo) before the internal submission date. */
 export function candidateExchangeReminder(name: string, url: string, loc: Locale, i: { what: 'choix' | 'sujet' | 'photo'; daysLeft: number; deadline: string }): Built {
   const build = buildFor(loc);
-  const fr = { choix: ['Ta coach attend ton choix de sujet', 'Ta coach t’a proposé des sujets : choisis celui que tu préfères depuis ton espace.'], sujet: ['Ta coach attend ta réponse sur ton sujet', 'Ta coach t’a envoyé ton sujet ajusté : approuve-le, ou demande des changements, depuis ton espace.'], photo: ['Ta coach attend ta photo', 'Ta coach attend ta photo de speaker : ajoute-la depuis ton espace.'] }[i.what];
-  const en = { choix: ['Your coach is waiting for your choice of topic', 'Your coach suggested topics: pick the one you prefer from your space.'], sujet: ['Your coach is waiting for your answer on your topic', 'Your coach sent you your adjusted topic: approve it, or ask for changes, from your space.'], photo: ['Your coach is waiting for your photo', 'Your coach is waiting for your speaker photo: add it from your space.'] }[i.what];
+  const fr = { choix: ['L’équipe SheSpeaks attend ton choix de sujet', 'L’équipe SheSpeaks t’a proposé des sujets : choisis celui que tu préfères depuis ton espace.'], sujet: ['L’équipe SheSpeaks attend ta réponse sur ton sujet', 'L’équipe SheSpeaks t’a envoyé ton sujet ajusté : approuve-le, ou demande des changements, depuis ton espace.'], photo: ['L’équipe SheSpeaks attend ta photo', 'L’équipe SheSpeaks attend ta photo de speaker : ajoute-la depuis ton espace.'] }[i.what];
+  const en = { choix: ['The SheSpeaks team is waiting for your choice of topic', 'The SheSpeaks team suggested topics: pick the one you prefer from your space.'], sujet: ['The SheSpeaks team is waiting for your answer on your topic', 'The SheSpeaks team sent you your adjusted topic: approve it, or ask for changes, from your space.'], photo: ['The SheSpeaks team is waiting for your photo', 'The SheSpeaks team is waiting for your speaker photo: add it from your space.'] }[i.what];
   return loc === 'fr'
     ? build(fr[0], { heading: `${first(name)}, on compte sur toi`, paragraphs: [fr[1], `La date limite SheSpeaks est le ${i.deadline} (${inDays(i.daysLeft, loc)}) : plus tôt tu réponds, plus vite vous finalisez ta candidature ensemble.`], cta: { label: 'Ouvrir mon espace', url } })
     : build(en[0], { heading: `${first(name)}, we are counting on you`, paragraphs: [en[1], `The SheSpeaks deadline is ${i.deadline} (${inDays(i.daysLeft, loc)}): the sooner you answer, the sooner you finalise your application together.`], cta: { label: 'Open my space', url } });
@@ -356,8 +357,8 @@ export function candidateSubmitReminder(name: string, url: string, loc: Locale, 
 export function candidateCoachMessage(name: string, url: string, loc: Locale, body: string): Built {
   const build = buildFor(loc);
   return loc === 'fr'
-    ? build('Ta coach t’a écrit', { heading: `Bonjour ${first(name)},`, paragraphs: ['Ta coach SheSpeaks t’a écrit :', body, 'Tu peux lui répondre depuis ton espace.'], cta: { label: 'Répondre dans mon espace', url } })
-    : build('Your coach wrote to you', { heading: `Hello ${first(name)},`, paragraphs: ['Your SheSpeaks coach wrote to you:', body, 'You can answer her from your space.'], cta: { label: 'Answer in my space', url } });
+    ? build('L’équipe SheSpeaks t’a écrit', { heading: `Bonjour ${first(name)},`, paragraphs: ['L’équipe SheSpeaks t’a écrit :', body, 'Tu peux répondre depuis ton espace.'], cta: { label: 'Répondre dans mon espace', url } })
+    : build('The SheSpeaks team wrote to you', { heading: `Hello ${first(name)},`, paragraphs: ['The SheSpeaks team wrote to you:', body, 'You can answer from your space.'], cta: { label: 'Answer in my space', url } });
 }
 /** The candidate wrote to the coaches; `about`: the exchange she answers under, if any. */
 export function coachCandidateMessage(c: { name: string }, body: string, ficheUrl: string, about: string | null = null): Built {
@@ -433,6 +434,16 @@ export function coachStalledDigest(recipientName: string, items: StalledItem[], 
       ...(proposalReminders > 0 ? [`Propositions relancées ce matin : ${proposalReminders}`] : []),
     ],
     cta: { label: 'Voir les candidates en cours', url: `${appUrl()}/admin/candidates?status=en_cours` },
+    footer: 'SheSpeaks · espace coach',
+  });
+}
+
+export function candidateAssignedEmail(coachName: string, candidateName: string, url: string): Built {
+  return build('Une candidate t’a été confiée', {
+    heading: 'Une candidate t’a été confiée',
+    paragraphs: [`Bonjour ${first(coachName)}, ${candidateName} fait désormais partie des candidates que tu accompagnes. Sa fiche est prête : tu y trouves son parcours, ses messages et la suite à lui proposer.`],
+    facts: [['Candidate', candidateName]],
+    cta: { label: 'Ouvrir la fiche', url },
     footer: 'SheSpeaks · espace coach',
   });
 }

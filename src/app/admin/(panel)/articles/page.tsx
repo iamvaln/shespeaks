@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { requireCoach } from '@/lib/auth';
+import { pageGate } from '@/lib/authz';
 import { listArticles } from '@/lib/articles';
 import { fmtDate } from '@/lib/i18n';
 import { createArticleAction } from '../../actions';
@@ -9,8 +9,8 @@ export const dynamic = 'force-dynamic';
 const dayOf = (d: string | Date | null) => (d ? (d instanceof Date ? d.toISOString() : String(d)).slice(0, 10) : null);
 
 export default async function Articles({ searchParams }: { searchParams: Promise<{ msg?: string; err?: string }> }) {
-  await requireCoach();
   const sp = await searchParams;
+  await pageGate('articles.manage');
   const articles = await listArticles();
   return (
     <div className="a-page" style={{ gap: 20 }}>
