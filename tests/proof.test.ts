@@ -95,16 +95,35 @@ test('talk slug: id then the name without accents; the id is what counts', () =>
 test('share preview of a talk: absolute portrait URL on the public address, description cut between words', async () => {
   const { shareMeta } = await import('../src/lib/proof.ts');
   const long = 'Un atelier pour créer un flyer professionnel à l’aide d’outils d’IA gratuits et de principes simples de mise en page. Les participants repartent avec un modèle de prompt et une liste de vérification.';
-  const m = shareMeta({ title: 'Flyers', name: 'Sophie', summary: long, testimonial: 'x', portraitId: 7 }, 'https://shespeaks.techiesconnect.org/', 'fr');
+  const m = shareMeta({ title: 'Flyers', name: 'Sophie', slug: '12-flyers', summary: long, testimonial: 'x', portraitId: 7 }, 'https://shespeaks.techiesconnect.org/', 'fr');
   assert.deepEqual(m.title, { absolute: 'Flyers · Sophie · SheSpeaks' });
   assert.deepEqual(m.openGraph.images, ['https://shespeaks.techiesconnect.org/api/talk-photos/7']);
+  assert.equal(m.openGraph.url, 'https://shespeaks.techiesconnect.org/talks/12-flyers');
+  assert.equal(m.openGraph.siteName, 'SheSpeaks');
+  assert.equal(m.openGraph.locale, 'fr_FR');
+  assert.equal(m.openGraph.type, 'website');
   assert.ok(m.description.length <= 160);
   assert.ok(m.description.endsWith('…'));
   assert.ok(long.startsWith(m.description.slice(0, -1).trimEnd()), 'cut on a word boundary');
   assert.equal(long.charAt(m.description.length - 1), ' ', 'the next character in the source is a space');
-  const short = shareMeta({ title: 'T', name: 'N', summary: null, testimonial: 'Merci.', portraitId: null }, 'https://x.org', 'fr');
+  const short = shareMeta({ title: 'T', name: 'N', slug: '1-t', summary: null, testimonial: 'Merci.', portraitId: null }, 'https://x.org', 'fr');
   assert.equal(short.description, 'Merci.');
-  assert.deepEqual(short.openGraph.images, ['https://x.org/og/shespeaks.jpg'], 'no portrait: the site default image');
-  const en = shareMeta({ title: 'T', name: 'N', summary: null, testimonial: 'Thanks.', portraitId: null }, 'https://x.org', 'en');
-  assert.deepEqual(en.openGraph.images, ['https://x.org/og/shespeaks-en.jpg'], 'no portrait, in English: the English default image');
+  assert.deepEqual(short.openGraph.images, [{ url: 'https://x.org/og/shespeaks.jpg', width: 1200, height: 630, alt: 'SheSpeaks by Techies Connect’ : prends la parole sur les scènes de la tech.' }], 'no portrait: the site default image, with its size and text');
+  const en = shareMeta({ title: 'T', name: 'N', slug: '1-t', summary: null, testimonial: 'Thanks.', portraitId: null }, 'https://x.org', 'en');
+  assert.equal((en.openGraph.images[0] as { url: string }).url, 'https://x.org/og/shespeaks-en.jpg', 'no portrait, in English: the English default image');
+  assert.equal(en.openGraph.locale, 'en_US');
+});
+
+test('every page carries the site name, language and the default image with its size', async () => {
+  const { siteOpenGraph } = await import('../src/lib/proof.ts');
+  const fr = siteOpenGraph('fr', 'https://shespeaks.techiesconnect.org/');
+  assert.equal(fr.siteName, 'SheSpeaks');
+  assert.equal(fr.type, 'website');
+  assert.equal(fr.locale, 'fr_FR');
+  assert.deepEqual(fr.images.map((i) => [i.url, i.width, i.height]), [['https://shespeaks.techiesconnect.org/og/shespeaks.jpg', 1200, 630]]);
+  assert.ok(fr.images[0].alt.includes('prends la parole'));
+  const en = siteOpenGraph('en', 'https://x.org');
+  assert.equal(en.locale, 'en_US');
+  assert.equal(en.images[0].url, 'https://x.org/og/shespeaks-en.jpg');
+  assert.ok(en.images[0].alt.includes('take the floor'));
 });

@@ -3,7 +3,7 @@
 import crypto from 'node:crypto';
 import type { Metadata } from 'next';
 import type { Locale } from './questions.ts';
-import { clip, defaultShareImage } from './proof.ts';
+import { clip, siteOpenGraph } from './proof.ts';
 import { parseBody } from './article-markup.ts';
 
 export type ArticleText = {
@@ -59,12 +59,13 @@ export function articleShareMeta(x: { title: string; lead: string; imageId: numb
   const base = appUrl.replace(/\/+$/, '');
   const description = clip(x.lead, 160);
   const at = (l: Locale) => `${base}/articles/${x.slug}?lang=${l}`;
+  const site = siteOpenGraph(x.lang, base);
   return {
     title: { absolute: `${x.title} · SheSpeaks` },
     description,
     openGraph: {
-      type: 'article', title: x.title, description, locale: x.lang === 'en' ? 'en_US' : 'fr_FR',
-      images: [x.imageId ? `${base}/api/article-photos/${x.imageId}` : `${base}${defaultShareImage(x.lang)}`],
+      ...site, type: 'article', title: x.title, description, url: at(x.lang),
+      images: x.imageId ? [`${base}/api/article-photos/${x.imageId}`] : site.images,
     },
     alternates: { canonical: at(x.lang), languages: x.hasOther ? { fr: at('fr'), en: at('en') } : undefined },
   };
