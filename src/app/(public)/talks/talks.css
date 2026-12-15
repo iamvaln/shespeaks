@@ -1,15 +1,14 @@
 /* Talks: the list of talks given and a page per talk. Inside .landing-refresh, with the home page's tokens. */
 .tk-page { display: grid; gap: 18px; }
 .tk-empty { margin: 12px 0 0; font-size: 16px; color: var(--lp-soft); }
-.tk-group { display: grid; gap: 14px; margin-top: 18px; }
-.tk-group-title { margin: 0; font-size: 20px; font-weight: 800; color: var(--lp-navy); }
-.tk-group-title span { font-weight: 500; color: var(--lp-muted); }
-.tk-cards { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 18px; }
+.tk-cards { list-style: none; margin: 18px 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 18px; }
 .tk-card { display: flex; flex-direction: column; height: 100%; border: 1px solid var(--lp-line); border-radius: 16px; overflow: hidden; background: #fff; color: var(--lp-navy); text-decoration: none; }
 .tk-card:hover { border-color: var(--lp-orange); }
 .tk-card img, .tk-card-ph { display: block; width: 100%; aspect-ratio: 4 / 3; object-fit: cover; object-position: 50% 25%; background: var(--lp-bubble); }
 .tk-card-body { display: grid; gap: 4px; padding: 16px 18px 18px; font-size: 14px; color: var(--lp-soft); }
 .tk-card-body strong { font-size: 17px; color: var(--lp-navy); }
+.tk-card-event { margin-bottom: 4px; font-size: 13px; font-weight: 700; color: var(--lp-muted); }
+.tk-card-event span { display: block; font-weight: 500; } /* the date on its own line: every card has the same shape */
 .tk-card-title { margin-top: 6px; font-weight: 700; font-size: 15px; line-height: 1.35; color: var(--lp-navy); }
 .tk-talk { max-width: 860px; }
 .tk-talk-head { display: flex; gap: 24px; align-items: center; }
