@@ -1,7 +1,9 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { all } from '@/lib/db';
-import { can, pageGateCandidate } from '@/lib/authz';
+import { can, canCandidate, pageGateCandidate } from '@/lib/authz';
+import { reasonLabel } from '@/lib/vigie-decision';
+import { needsReview } from '@/lib/vigie-store';
 import { assignableCoaches } from '@/lib/team';
 import { STATUSES, statusLabel } from '@/lib/db';
 import {
@@ -45,7 +47,7 @@ import { CHOOSE_AFTER_HER, journeyOf, listProposals, lockOf, LOCK_MESSAGE, needs
 import { ideaLines, journeyState, STATUS_OF_STEP, TRACKS_CLOSED_MESSAGE, tracksClosed, WAITING_SR, type ChoicePayload, type PhotoPayload, type Proposal, type SubjectPayload } from '@/lib/journey';
 import {
   addNoteAction, admitLateAction, deleteCandidateAction, changeCandidateEmailAction, followUpAction, improveSubjectAction, markHandledAction, messageAction, remindNowAction, reopenExchangesAction, reopenExchangesRedirectAction, requestPhotoAction, saveSubjectAction, selectPhotoAction,
-  sendChoiceAction, sendSubjectAction, suggestTracksAction, trackAction, validatePhotoAction,
+  clearVigieReviewAction, sendChoiceAction, sendSubjectAction, suggestTracksAction, trackAction, validatePhotoAction,
 } from '../../../actions';
 
 export const metadata = { title: 'Fiche candidate' };
@@ -82,6 +84,8 @@ export default async function Fiche({ params, searchParams }: { params: Promise<
   };
   const c = await getCandidate(id);
   if (!c || !c.name) notFound();
+  const canClear = needsReview(c) && await canCandidate(me, 'candidates.follow', id); // « J'ai vérifié »: the same right as following her
+  const clearedBy = c.vigie_cleared_by ? (await all<{ name: string }>('SELECT name FROM coaches WHERE id=?', c.vigie_cleared_by))[0]?.name : null;
   const [a, refs, subject, tracks, photos, allCoaches, ev, journeyNow, exchanges, messages, assignable] = await Promise.all([
     getAnswers(id), getRefs(), getSubject(id), getTracks(id), getPhotos(id), listCoaches(), eventFor(c),
     journeyOf(id), listProposals(id), listMessages(id), may.assign ? assignableCoaches() : Promise.resolve([]),
@@ -689,7 +693,15 @@ export default async function Fiche({ params, searchParams }: { params: Promise<
           <Fold id="h-contact" title="Contact">
             <dl className="a-dl">
               <dt>WhatsApp</dt><dd>{wa ? <a href={`https://wa.me/${wa}`} target="_blank" rel="noopener noreferrer">{c.whatsapp}</a> : '—'}</dd>
-              <dt>Email</dt><dd>{c.email ? <a href={`mailto:${c.email}`}>{c.email}</a> : '—'}{c.email && <><br /><span className="a-sub">{c.email_verified_at ? `Email vérifié le ${fmtDate(c.email_verified_at, 'fr')}` : 'Email non vérifié'}</span></>}</dd>
+              <dt>Email</dt><dd>{c.email ? <a href={`mailto:${c.email}`}>{c.email}</a> : '—'}{c.email && <><br /><span className="a-sub">{c.email_verified_at ? `Email vérifié le ${fmtDate(c.email_verified_at, 'fr')}` : 'Email non vérifié'}</span></>}
+                {needsReview(c) && (
+                  <div className="a-stack" style={{ gap: 6, marginTop: 6 }}>
+                    <span><span className="a-pill is-amber">À vérifier</span></span>
+                    <ul className="a-sub" style={{ margin: 0, paddingLeft: 18 }}>{(c.vigie_reasons ?? []).map((r) => <li key={`${r.field}:${r.code}`}>{reasonLabel(r.code)}</li>)}</ul>
+                    {canClear && <form action={clearVigieReviewAction}><input type="hidden" name="id" value={c.id} /><PendingButton className="a-btn is-ghost is-sm" pendingLabel="…">J’ai vérifié</PendingButton></form>}
+                  </div>
+                )}
+                {c.vigie_cleared_at && <><br /><span className="a-sub">Vérifié par {clearedBy ?? 'une coach'} le {fmtDate(c.vigie_cleared_at, 'fr')}</span></>}</dd>
               <dt>Rôle</dt><dd>{c.role || '—'}</dd>
               <dt>Ancienneté</dt><dd>{fmtVal(question('profile', 'P7'), a['P7'])}</dd>
               <dt>Langue du talk</dt><dd>{fmtVal(question('diag2', 'P5'), a['P5'])}</dd>

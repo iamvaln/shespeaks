@@ -18,7 +18,7 @@
     "db:setup": "node --env-file-if-exists=.env.local --experimental-strip-types --no-warnings scripts/db.mjs setup",
     "db:status": "node --env-file-if-exists=.env.local --experimental-strip-types --no-warnings scripts/db.mjs status",
     "db:deploy": "node --env-file-if-exists=.env.local --experimental-strip-types --no-warnings scripts/db.mjs deploy",
-    "test:db": "node --env-file-if-exists=.env.local --experimental-strip-types --no-warnings --test tests/db/*.test.mjs"
+    "test:db": "VIGIE_URL= VIGIE_API_KEY= node --env-file-if-exists=.env.local --experimental-strip-types --no-warnings --test tests/db/*.test.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.132.1",

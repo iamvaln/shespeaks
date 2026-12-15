@@ -22,6 +22,8 @@ import { requestIp } from '@/lib/ratelimit';
 import { isEmail } from '@/lib/questions';
 import { clearDomainRulesCache, normaliseRuleDomain } from '@/lib/email-domains';
 import { forgetEmailsOf } from '@/lib/mail';
+import { forgetAccount } from '@/lib/vigie';
+import { clearVigieReview } from '@/lib/vigie-store';
 import { statusRefusal } from '@/lib/status';
 import { exchangeLock, LOCK_MESSAGE, markHandled, mayChooseTrack, tracksWriteRefusal, reopenExchanges, requestPhoto, sendChoice, sendSubject, validatePhoto } from '@/lib/proposals';
 import { pitchToSave } from '@/lib/journey';
@@ -151,6 +153,15 @@ export async function changeCandidateEmailAction(f: FormData) {
   if (!r.changed) return back(cpath(id, tab), 'Adresse inchangée.');
   revalidatePath(`/admin/candidates/${id}`);
   return back(cpath(id, tab), 'Email enregistré : il devra être vérifié de nouveau');
+}
+
+/** « J'ai vérifié »: the coach has looked at what Vigie flagged. */
+export async function clearVigieReviewAction(f: FormData) {
+  const id = num(f, 'id');
+  const m = await onCandidate('candidates.follow', id);
+  await clearVigieReview(id, m.id);
+  revalidatePath(`/admin/candidates/${id}`);
+  return back(cpath(id), 'Vérification notée');
 }
 
 export async function addNoteAction(f: FormData) {
@@ -336,7 +347,11 @@ export async function deleteCandidateAction(f: FormData) {
     await forgetEmailsOf(id); // the email log names her too (her emails, the coaches' notices, the digests): it goes with her
     await run('DELETE FROM candidates WHERE id=?', id);
   });
+  // Vigie forgets the dossier too, right after the deletion (a failure removing a file must not skip it). It never throws and never
+  // undoes the deletion: when Vigie does not confirm, the admin is told so that someone asks again.
+  const forgotten = await forgetAccount(id);
   for (const name of files) await removeObject(name);
+  if (!forgotten) return back('/admin/candidates', `Candidate supprimée. Vigie n’a pas pu oublier son dossier (n° ${id}) : signale-le à l’équipe technique pour qu’elle relance l’oubli.`, true);
   return back('/admin/candidates', 'Candidate supprimée');
 }
 

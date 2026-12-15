@@ -199,6 +199,11 @@ const fr = {
       busy: 'Beaucoup de personnes utilisent cette connexion en ce moment. Réessaie un peu plus tard (cela peut aller jusqu’à une heure).',
       emailBusy: 'Cette adresse email a déjà servi plusieurs fois à commencer le formulaire. Cherche dans ta boîte de réception (et tes spams) l’email avec ton code ; sinon, réessaie dans une heure.',
       other: 'Un problème est survenu de notre côté. Réessaie dans un instant.',
+      refused: 'Nous ne pouvons pas enregistrer cette candidature. Écris-nous à shespeaks@techiesconnect.org si tu penses qu’il s’agit d’une erreur.',
+    },
+    typo: {
+      use: (domain: string): string => `Utiliser @${domain}`,
+      keep: 'Garder mon adresse',
     },
     code: {
       title: 'Confirme ton email',
@@ -216,6 +221,7 @@ const fr = {
       invalid: 'Vérifie ta réponse.',
       invalid_phone: 'Numéro non valide. Ajoute l’indicatif, ex. +237 6XX XX XX XX.',
       invalid_email: 'Adresse email non valide.',
+      email_typo: 'Tu as peut-être fait une faute de frappe dans le domaine de ton adresse email.',
       undeliverable_email: 'Cette adresse ne peut pas recevoir d’emails : vérifie-la (faute de frappe dans le domaine ?).',
       disposable_email: 'Utilise une adresse email que tu consultes durablement.',
       invalid_whatsapp: 'Ce numéro ne semble pas être un mobile valide : vérifie-le, en commençant par « + » et l’indicatif, ex. +237 6XX XX XX XX.',
@@ -608,6 +614,11 @@ const en: Dict = {
       busy: 'Many people are using this connection right now. Try again a little later (it can take up to an hour).',
       emailBusy: 'This email address has already been used several times to start the form. Look in your inbox (and spam) for the email with your code; otherwise, try again in an hour.',
       other: 'Something went wrong on our side. Try again in a moment.',
+      refused: 'We can’t register this application. Write to us at shespeaks@techiesconnect.org if you think this is a mistake.',
+    },
+    typo: {
+      use: (domain: string) => `Use @${domain}`,
+      keep: 'Keep my address',
     },
     code: {
       title: 'Confirm your email',
@@ -625,6 +636,7 @@ const en: Dict = {
       invalid: 'Please check your answer.',
       invalid_phone: 'Invalid number. Add the country code, e.g. +237 6XX XX XX XX.',
       invalid_email: 'Invalid email address.',
+      email_typo: 'There may be a typo in the domain of your email address.',
       undeliverable_email: 'This address cannot receive email: check it (typo in the domain?).',
       disposable_email: 'Use an email address you will keep checking.',
       invalid_whatsapp: 'This doesn’t look like a valid mobile number: check it, starting with “+” and the country code, e.g. +237 6XX XX XX XX.',

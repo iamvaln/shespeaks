@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
@@ -30,6 +30,8 @@ export function Wizard({ init, locale }: { init: WizardInit; locale: Locale }) {
   const [screenId, setScreenId] = useState<string>(init.candidate && init.candidate.current !== 'done' ? init.candidate.current : 'profile');
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [banner, setBanner] = useState<string | null>(null);
+  // Vigie saw a likely typo in the email domain: the domain it suggests, and whether she may keep her address as typed (cleared when P4 changes)
+  const [typo, setTypo] = useState<{ suggestion?: string; keepable?: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
   // « Ton profil » is sent: the code sent to her address is typed before anything is saved (a dossier exists once it is)
   const [awaitingCode, setAwaitingCode] = useState<Pending | null>(null);
@@ -77,6 +79,7 @@ export function Wizard({ init, locale }: { init: WizardInit; locale: Locale }) {
 
   const set = (code: string, v: Answer) => {
     setAnswers((a) => ({ ...a, [code]: v }));
+    if (code === 'P4') setTypo(null);
     if (errors[code]) setErrors((e) => { const n = { ...e }; delete n[code]; return n; });
   };
 
@@ -86,14 +89,14 @@ export function Wizard({ init, locale }: { init: WizardInit; locale: Locale }) {
     setScreenId(next);
   }
 
-  async function submit(startNew = false) {
+  async function submit(startNew = false, keepEmail?: string) {
     setBusy(true);
     setBanner(null);
     const values: Answers = {};
     for (const q of questions) if (answers[q.code] !== undefined) values[q.code] = answers[q.code];
     if (screen.kind === 'review') for (const s of SELF_CHECKS) values[`chk_${s.code}`] = checks[s.code] ? '1' : '';
     try {
-      const r = await fetch('/api/diag/save', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ screen: screenId, values, startNew }) });
+      const r = await fetch('/api/diag/save', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ screen: screenId, values, startNew, ...(keepEmail ? { keepEmail } : {}) }) });
       const j = await r.json();
       if (!r.ok || !j.ok) {
         if (j.fatal === 'already_completed') { router.replace('/plan'); return; }
@@ -107,9 +110,10 @@ export function Wizard({ init, locale }: { init: WizardInit; locale: Locale }) {
           return;
         }
         setErrors(j.errors ?? {});
+        setTypo(j.errors?.P4 === 'email_typo' ? { suggestion: j.suggestion, keepable: j.keepable === true } : null);
         const fieldErrors = j.errors && Object.keys(j.errors).length > 0;
         // A failed save is not always the candidate's fault: say what really happened.
-        setBanner(fieldErrors ? d.fixErrors : j.fatal === 'no_session' || j.fatal === 'wrong_branch' ? d.fatal.lost : j.fatal === 'rate_limited' ? d.fatal.busy : j.fatal === 'email_rate_limited' ? d.fatal.emailBusy : d.fatal.other);
+        setBanner(fieldErrors ? d.fixErrors : j.fatal === 'no_session' || j.fatal === 'wrong_branch' ? d.fatal.lost : j.fatal === 'rate_limited' ? d.fatal.busy : j.fatal === 'email_rate_limited' ? d.fatal.emailBusy : j.fatal === 'signup_refused' ? d.fatal.refused : d.fatal.other);
         const firstErr = Object.keys(j.errors ?? {})[0];
         // field errors focus the first field; any other failure brings its message into view (the button is at the bottom of a long screen)
         if (firstErr) requestAnimationFrame(() => document.getElementById(`q-${firstErr}`)?.focus());
@@ -139,7 +143,7 @@ export function Wizard({ init, locale }: { init: WizardInit; locale: Locale }) {
   }
   async function resendCode(): Promise<'ok' | 'limited' | 'error'> {
     if (!awaitingCode) return 'error';
-    const r = await fetch('/api/diag/save', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ screen: 'profile', values: awaitingCode.values }) }).catch(() => null);
+    const r = await fetch('/api/diag/save', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ screen: 'profile', values: awaitingCode.values, keepEmail: awaitingCode.email.trim() }) }).catch(() => null);
     const j = await r?.json().catch(() => null);
     return j?.fatal === 'code_needed' ? 'ok' : r?.status === 429 ? 'limited' : 'error';
   }
@@ -216,7 +220,20 @@ export function Wizard({ init, locale }: { init: WizardInit; locale: Locale }) {
                 onChange={(v) => { set(q.code, v); setAbstractEdited(v.trim() !== assembleAbstract(answers, locale).trim()); }}
                 onReset={() => { setAbstractEdited(false); set(q.code, assembleAbstract(answers, locale)); }} />
             ) : (
-              <Field key={q.code} q={q} locale={locale} refs={init.refs} value={answers[q.code]} error={errors[q.code]} onChange={(v) => set(q.code, v)} />
+              <Fragment key={q.code}>
+                <Field q={q} locale={locale} refs={init.refs} value={answers[q.code]} error={errors[q.code]} onChange={(v) => set(q.code, v)} />
+                {q.code === 'P4' && errors.P4 === 'email_typo' && typo && (
+                  <div className="form-actions" style={{ marginTop: 8 }}>
+                    {typo.suggestion && (
+                      <button type="button" className="btn" disabled={busy}
+                        onClick={() => set('P4', String(answers.P4 ?? '').replace(/@[^@]*$/, `@${typo.suggestion}`))}>{d.typo.use(typo.suggestion)}</button>
+                    )}
+                    {typo.keepable && (
+                      <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => submit(false, String(answers.P4 ?? '').trim())}>{d.typo.keep}</button>
+                    )}
+                  </div>
+                )}
+              </Fragment>
             )
           ))}
 
