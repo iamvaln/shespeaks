@@ -11,3 +11,12 @@ export const logText = (m: { kind: string; text: string }): string =>
 
 /** The subject of a code email carries the code too (« Ton code SheSpeaks : 123456 »). */
 export const logSubject = (m: { kind: string; subject: string }): string => (CODE_KINDS.has(m.kind) ? maskCodes(m.subject) : m.subject);
+
+/**
+ * What the server prints for an email that is not sent (no mail provider). Preprod, CI and local development read the login code there
+ * (subject and text as written). The VPS production stack (DEPLOY_ENV=production) never prints the content: only the kind and the address.
+ */
+export const consoleLine = (m: { kind: string; to: string; subject: string; text: string }, env: Record<string, string | undefined>): string =>
+  env.DEPLOY_ENV === 'production'
+    ? `[mail:logged] ${m.kind} → ${m.to} (contenu non affiché en production)`
+    : `[mail:logged] ${m.kind} → ${m.to}\n  ${m.subject}\n  ${logText(m).split('\n').join('\n  ')}`;

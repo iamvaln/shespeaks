@@ -91,7 +91,9 @@ export function checkEnv(env: Env, opts: { production: boolean }): EnvIssue[] {
   if (!isSet(env.ADMIN_EMAIL)) add('warn', ['ADMIN_EMAIL'], 'Non renseigné : tant que personne n’a de compte, personne ne peut se connecter à l’espace de l’équipe. (À ignorer une fois le premier compte créé.)');
 
   // --- email (Resend) -------------------------------------------------------------------
-  if (!isSet(env.RESEND_API_KEY)) {
+  if (!isSet(env.RESEND_API_KEY) && env.DEPLOY_ENV === 'production') {
+    add('error', ['RESEND_API_KEY'], 'Obligatoire en production : sans fournisseur, les emails ne partiraient pas et les codes de connexion s’écriraient dans les journaux du serveur.');
+  } else if (!isSet(env.RESEND_API_KEY)) {
     add('warn', ['RESEND_API_KEY'], 'Non renseignée : les confirmations, relances et notifications à l’équipe sont seulement enregistrées dans la page Emails, jamais envoyées. Les codes de connexion de l’équipe ne seront pas livrés.');
   } else {
     if (!/^re_/.test(env.RESEND_API_KEY!.trim())) add('error', ['RESEND_API_KEY'], 'Les clés API Resend commencent par « re_ » (tableau de bord Resend → API Keys).');

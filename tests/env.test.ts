@@ -122,3 +122,11 @@ test('database SSL follows sslmode in the URL, else off only for a local host', 
   assert.equal(databaseSsl('postgresql://u:p@aws-0-eu-west-1.pooler.supabase.com:6543/postgres'), 'require');
   assert.equal(databaseSsl('postgresql://u:p@db:5432/shespeaks'), 'require', 'no sslmode on a remote-looking host keeps today\'s behaviour');
 });
+
+test('the VPS production stack refuses to start without a mail provider; preprod and CI only warn', () => {
+  assert.ok(names({ ...good, RESEND_API_KEY: undefined, DEPLOY_ENV: 'production' }).includes('error:RESEND_API_KEY'));
+  assert.ok(names({ ...good, RESEND_API_KEY: '', DEPLOY_ENV: 'production' }).includes('error:RESEND_API_KEY'));
+  assert.ok(names({ ...good, RESEND_API_KEY: undefined, DEPLOY_ENV: 'preprod' }).includes('warn:RESEND_API_KEY'));
+  assert.ok(!names({ ...good, RESEND_API_KEY: undefined, DEPLOY_ENV: 'preprod' }).includes('error:RESEND_API_KEY'));
+  assert.deepEqual(checkEnv({ ...good, DEPLOY_ENV: 'production' }, { production: true }).filter((i) => i.vars.includes('RESEND_API_KEY')), []);
+});
