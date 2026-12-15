@@ -132,13 +132,15 @@ jobs:
           -e DATABASE_URL='postgresql://shespeaks:shespeaks@localhost:5432/shespeaks?sslmode=disable'
           -e APP_URL=https://ci.example.com -e SESSION_SECRET=ci-session-secret-0123456789abcdef
           -e CRON_SECRET=ci-cron-secret-0123456789abcdef -e ADMIN_EMAIL=coach@example.com -e DEPLOY_ENV=preprod
+          -e VIGIE_URL=https://vigie.ci.example.com -e VIGIE_API_KEY=vk_ci
           shespeaks:ci sh -c 'node --experimental-strip-types --no-warnings scripts/check-env.mjs --strict && node --experimental-strip-types --no-warnings scripts/db.mjs setup'
       - name: Start the container
         run: |
           docker run -d --name app --network host \
             -e DATABASE_URL='postgresql://shespeaks:shespeaks@localhost:5432/shespeaks?sslmode=disable' \
             -e APP_URL=https://ci.example.com -e SESSION_SECRET=ci-session-secret-0123456789abcdef \
-            -e CRON_SECRET=ci-cron-secret-0123456789abcdef -e DEPLOY_ENV=preprod shespeaks:ci
+            -e CRON_SECRET=ci-cron-secret-0123456789abcdef -e DEPLOY_ENV=preprod \
+            -e VIGIE_URL=https://vigie.ci.example.com -e VIGIE_API_KEY=vk_ci shespeaks:ci
           for i in $(seq 1 30); do curl -sf http://localhost:3000/api/health > /dev/null && exit 0; sleep 1; done
           docker logs app; exit 1
       - uses: actions/setup-node@v4
