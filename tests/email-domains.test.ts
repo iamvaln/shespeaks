@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { domainOf, matchesDomain, pureDomainVerdict } from '../src/lib/email-domains.ts';
+import { domainOf, matchesDomain, pureDomainVerdict, ruleKind } from '../src/lib/email-domains.ts';
 
 const disposable = new Set(['yopmail.com']);
 const v = (email: string, rules: { domain: string; kind: 'block' | 'allow' }[] = []) => pureDomainVerdict(domainOf(email), rules, disposable);
@@ -48,4 +48,11 @@ test('a trailing dot does not dodge the disposable list or a block rule', () => 
   assert.equal(domainOf('x@yopmail.com.'), 'yopmail.com');
   assert.equal(v('x@yopmail.com.'), 'refused');
   assert.equal(v('x@sub.example-bad.cm.', [{ domain: 'example-bad.cm', kind: 'block' }]), 'refused');
+});
+
+test('ruleKind: allow wins, subdomains match, none is null', () => {
+  assert.equal(ruleKind('a.cm', [{ domain: 'a.cm', kind: 'block' }, { domain: 'a.cm', kind: 'allow' }]), 'allow');
+  assert.equal(ruleKind('sub.a.cm', [{ domain: 'a.cm', kind: 'block' }]), 'block');
+  assert.equal(ruleKind('b.cm', [{ domain: 'a.cm', kind: 'block' }]), null);
+  assert.equal(ruleKind('a.cm', []), null);
 });

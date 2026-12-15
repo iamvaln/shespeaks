@@ -58,3 +58,15 @@ export async function emailDomainAllowed(email: string): Promise<boolean> {
   if (!domain) return true; // an unreadable address is the format check's business
   return pureDomainVerdict(domain, await loadDomainRules(), disposableDomains()) === 'ok';
 }
+
+/** The admin rule that applies to a domain: a matching `allow` wins over a matching `block`; null when none matches. */
+export function ruleKind(domain: string, rules: readonly DomainRule[]): 'allow' | 'block' | null {
+  if (rules.some((r) => r.kind === 'allow' && matchesDomain(domain, r.domain))) return 'allow';
+  if (rules.some((r) => r.kind === 'block' && matchesDomain(domain, r.domain))) return 'block';
+  return null;
+}
+
+/** The admin rule for an address's domain (cached rules). */
+export async function domainRuleOf(email: string): Promise<'allow' | 'block' | null> {
+  return ruleKind(domainOf(email), await loadDomainRules());
+}
