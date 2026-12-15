@@ -66,7 +66,8 @@ ne juge pas : il donne le type de ligne (`phone.line_type`), et c'est shespeaks 
 ### Le client Vigie (`src/lib/vigie.ts`)
 
 Serveur uniquement. `VIGIE_URL` et `VIGIE_API_KEY` vides : intégration désactivée, `checkContact` renvoie `{ ok: false, reason:
-'disabled' }` sans appel réseau (local, CI, smoke test).
+'disabled' }` sans appel réseau (développement local, tests de base). La CI, qui démarre en production, les pointe vers
+`https://127.0.0.1:9` : l'appel échoue aussitôt et le smoke test passe par le chemin « Vigie injoignable ».
 
 - `checkContact({ email, phone, ip, name, accountRef? })` → `POST /v1/check` avec `email`, `phone`, `ip`, `display_name`,
   `account_ref`. Délai 5 s (`AbortSignal.timeout`). Renvoie `{ ok: true, checkId, verdict, reasons }` ou `{ ok: false, reason }`
@@ -183,15 +184,20 @@ nouveau dossier créé pendant une panne a `vigie_verdict = NULL`.
 
 ### Suppression
 
-`deleteCandidateAction` appelle `forgetAccount(id)` après la transaction de suppression. Le futur chantier d'anonymisation à 5 ans
+`deleteCandidateAction` appelle `forgetAccount(id)` juste après la transaction de suppression, avant le retrait des fichiers (un
+échec sur un fichier ne doit pas l'empêcher). La suppression n'échoue jamais à cause de Vigie ; si Vigie ne confirme pas l'oubli
+(injoignable, réponse autre que 2xx ou 404), l'échec est journalisé en erreur et l'admin le lit dans le bandeau de retour, pour
+qu'on relance l'oubli à la main. Le futur chantier d'anonymisation à 5 ans
 devra faire de même (note à porter dans sa conception).
 
 ### Configuration et déploiement
 
 - `VIGIE_URL`, `VIGIE_API_KEY` : ajoutées à `x-app-env` (`docker-compose.yml`), vides dans `.env.compose.example` et
   `.env.example`. Déjà posées sur le VPS (`~/shespeaks/.env.production`, `~/shespeaks-preprod/.env.preprod`).
-- `scripts/check-env.mjs` : obligatoires quand `DEPLOY_ENV` vaut `production` ou `preprod` (sinon la vérification serait coupée sans
-  bruit), facultatives ailleurs.
+- `scripts/check-env.mjs` (et le démarrage du serveur) : obligatoires dans toute exécution de production, quel que soit `DEPLOY_ENV`
+  (absent, mal écrit, préprod comprise), comme la clé du fournisseur d'e-mail (#91) ; hors exécution de production, obligatoires
+  quand `DEPLOY_ENV` vaut `production` ou `preprod` (casse et espaces ignorés) ou `VERCEL_ENV` vaut `production`. Sinon la
+  vérification serait coupée sans bruit. Facultatives en développement local.
 - README et `docs/deploy-vps.md` : les deux variables, et ce que fait l'intégration désactivée.
 - **Ordre de mise en service.** Vigie rejette un champ inconnu (`deny_unknown_fields`) : sans le changement `account_ref` déployé,
   chaque modification de coordonnées recevrait un 422 et passerait non vérifiée. Donc : (1) Vigie déployé en préprod et en

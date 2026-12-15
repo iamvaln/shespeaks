@@ -347,8 +347,11 @@ export async function deleteCandidateAction(f: FormData) {
     await forgetEmailsOf(id); // the email log names her too (her emails, the coaches' notices, the digests): it goes with her
     await run('DELETE FROM candidates WHERE id=?', id);
   });
+  // Vigie forgets the dossier too, right after the deletion (a failure removing a file must not skip it). It never throws and never
+  // undoes the deletion: when Vigie does not confirm, the admin is told so that someone asks again.
+  const forgotten = await forgetAccount(id);
   for (const name of files) await removeObject(name);
-  await forgetAccount(id); // Vigie forgets the dossier too; its failure never undoes the deletion
+  if (!forgotten) return back('/admin/candidates', `Candidate supprimée. Vigie n’a pas pu oublier son dossier (n° ${id}) : signale-le à l’équipe technique pour qu’elle relance l’oubli.`, true);
   return back('/admin/candidates', 'Candidate supprimée');
 }
 

@@ -36,7 +36,7 @@ test('disabled without both variables', async () => {
     assert.equal(vigieEnabled(), false);
     assert.deepEqual(await checkContact({ email: 'a@b.cm' }), { ok: false, reason: 'disabled' });
     await linkAccount('chk_1', 7);
-    await forgetAccount(7);
+    assert.equal(await forgetAccount(7), true, 'disabled: nothing to forget, nothing to report');
   }
   assert.equal(calls.length, 0);
   assert.equal(vigieEnabled({ VIGIE_URL: 'https://x', VIGIE_API_KEY: 'k' }), true);
@@ -114,9 +114,9 @@ test('logs', async () => {
   for (const status of [429, 500]) assert.deepEqual((await run(() => new Response('{}', { status }))).map((l) => l.level), ['warn']);
   assert.deepEqual((await run(() => { throw new DOMException('t', 'TimeoutError'); })).map((l) => l.level), ['warn']);
   assert.deepEqual((await run(() => { throw new TypeError(`fetch failed a@b.cm ${KEY}`); })).map((l) => l.level), ['warn']);
-  const bad = await run(() => json(200, { verdict: 'maybe' }));
-  assert.deepEqual(bad.map((l) => l.level), ['warn']);
-  assert.match(bad[0].text, /^vigie: \/v1\/check 200$/);
+  const bad = await run(() => json(200, { verdict: 'maybe', email: 'a@b.cm' }));
+  assert.deepEqual(bad.map((l) => l.level), ['error'], 'an unreadable answer is a bug to look at, not a success');
+  assert.equal(bad[0].text, 'vigie: /v1/check réponse illisible');
   const all = (await run(() => new Response('{}', { status: 401 }))).map((l) => l.text).join('\n');
   for (const s of secrets) assert.ok(!all.includes(s), s);
   assert.match(all, /vigie: \/v1\/check 401/);
@@ -129,14 +129,20 @@ test('links and forgets', async () => {
   assert.equal(calls[0].init.method, 'POST');
   assert.deepEqual(sent(), { check_id: 'chk_1', account_ref: '7' });
   fake(() => new Response(null, { status: 204 }));
-  await forgetAccount(7);
+  assert.equal(await forgetAccount(7), true);
   assert.equal(calls[1].url, 'https://vigie.example.org/v1/accounts/7');
   assert.equal(calls[1].init.method, 'DELETE');
   setVigieFetch((async () => { throw new TypeError('down'); }) as typeof fetch);
   await linkAccount('chk_1', 7);
-  await forgetAccount(7);
+  logs = [];
+  assert.equal(await forgetAccount(7), false, 'Vigie down: not confirmed');
+  assert.ok(logs.some((l) => l.level === 'error' && /forget|oubli/i.test(l.text)), JSON.stringify(logs));
+  fake(() => new Response('{}', { status: 500 }));
+  logs = [];
+  assert.equal(await forgetAccount(7), false);
+  assert.ok(logs.some((l) => l.level === 'error'), JSON.stringify(logs));
   fake(() => new Response('{}', { status: 404 }));
-  await forgetAccount(8);
+  assert.equal(await forgetAccount(8), true, '404: already unknown');
 });
 
 test('toE164', () => {

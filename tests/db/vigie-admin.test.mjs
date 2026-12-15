@@ -160,8 +160,22 @@ test('delete forgets the dossier in Vigie', { skip }, async () => {
   assert.equal(new URL('https://x' + del.path).pathname, `/v1/accounts/${id}`);
 
   const id2 = await candidate(A); vigieDown = true; calls = [];
-  await assert.rejects(actions.deleteCandidateAction(form({ id: id2, confirm: 'SUPPRIMER' })), /^Error: redirect \/admin\/candidates/);
+  const err = await actions.deleteCandidateAction(form({ id: id2, confirm: 'SUPPRIMER' })).then(() => null, (e) => e);
   assert.equal((await raw`select count(*)::int as n from candidates where id=${id2}`)[0].n, 0, 'deleted although Vigie is down');
+  const to = new URL(err.message.replace(/^redirect /, ''), 'https://x');
+  assert.equal(to.pathname, '/admin/candidates');
+  assert.match(to.searchParams.get('err') ?? '', /Candidate supprimée.*Vigie n’a pas pu oublier/, 'the admin is told');
+  assert.equal(calls.filter((c) => c.method === 'DELETE').length, 1);
+});
+
+test('delete: a failure removing her files does not skip Vigie', { skip }, async () => {
+  const id = await candidate(A); await signIn(A);
+  // a stored path outside the uploads folder: removing it throws (« bad path »), after the rows are gone
+  await raw`insert into photos (candidate_id, filename, mime, size) values (${id}, '../outside.jpg', 'image/jpeg', 1)`;
+  calls = [];
+  await assert.rejects(actions.deleteCandidateAction(form({ id, confirm: 'SUPPRIMER' })), /bad path/);
+  assert.equal((await raw`select count(*)::int as n from candidates where id=${id}`)[0].n, 0);
+  assert.deepEqual(calls.filter((c) => c.method === 'DELETE').map((c) => c.path), [`/v1/accounts/${id}`], 'Vigie was asked to forget her');
 });
 
 test('clear review needs candidates.follow', { skip }, async () => {

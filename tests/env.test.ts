@@ -6,7 +6,7 @@ const good = {
   APP_URL: 'https://shespeaks.example.com', DATABASE_URL: 'postgresql://u:p@aws-0.pooler.supabase.com:6543/postgres',
   SESSION_SECRET: 'a'.repeat(32), CRON_SECRET: 'b'.repeat(32), SUPABASE_URL: 'https://abc.supabase.co', SUPABASE_SERVICE_ROLE_KEY: 'eyJ.service.key',
   ADMIN_EMAIL: 'coach@example.com', RESEND_API_KEY: 're_123456789', MAIL_FROM: 'SheSpeaks <no-reply@example.com>',
-  ANTHROPIC_API_KEY: 'sk-ant-api03-abcdef123456',
+  ANTHROPIC_API_KEY: 'sk-ant-api03-abcdef123456', VIGIE_URL: 'https://vigie.example.org', VIGIE_API_KEY: 'vk_123',
 };
 const names = (env: Record<string, string | undefined>, production = true) => checkEnv(env, { production }).map((i) => `${i.level}:${i.vars.join('+')}`);
 
@@ -134,24 +134,33 @@ test('a production build refuses to start without a mail provider unless it says
   assert.deepEqual(checkEnv({ ...good, DEPLOY_ENV: 'production' }, { production: true }).filter((i) => i.vars.includes('RESEND_API_KEY')), []);
 });
 
-test('vigie: required for the VPS deployments, optional elsewhere', () => {
+test('vigie: required in every production run and on a declared deployment, fail closed; optional elsewhere', () => {
   const vigie = { VIGIE_URL: 'https://vigie.example.org', VIGIE_API_KEY: 'vk_123' };
+  const bare = { ...good, VIGIE_URL: undefined, VIGIE_API_KEY: undefined };
   const only = (env: Record<string, string | undefined>, production = true) => checkEnv(env, { production }).filter((i) => i.vars.some((v) => v.startsWith('VIGIE')));
-  for (const DEPLOY_ENV of ['production', 'preprod']) {
-    const missing = only({ ...good, DEPLOY_ENV });
-    assert.equal(missing.length, 1);
-    assert.equal(missing[0].level, 'error');
-    assert.deepEqual(missing[0].vars, ['VIGIE_URL', 'VIGIE_API_KEY']);
-    assert.deepEqual(only({ ...good, DEPLOY_ENV, ...vigie }), []);
+  const missing = (env: Record<string, string | undefined>, production = true) => {
+    const m = only(env, production);
+    assert.equal(m.length, 1, JSON.stringify(env));
+    assert.equal(m[0].level, 'error');
+    assert.deepEqual(m[0].vars, ['VIGIE_URL', 'VIGIE_API_KEY']);
+    assert.match(m[0].message, /VPS ou Vercel/, 'the message is true on Vercel too');
+  };
+  // a production run: whatever DEPLOY_ENV says (absent, misspelt, other case), and preprod too (it is where Vigie is tried)
+  for (const DEPLOY_ENV of [undefined, '', 'prod', 'Production', ' production ', 'preprod', ' Preprod ']) {
+    missing({ ...bare, DEPLOY_ENV });
+    assert.deepEqual(only({ ...bare, DEPLOY_ENV, ...vigie }), [], String(DEPLOY_ENV));
   }
-  assert.equal(only({ ...good, VIGIE_URL: vigie.VIGIE_URL }).at(0)?.level, 'error');
-  assert.equal(only({ ...good, VIGIE_API_KEY: vigie.VIGIE_API_KEY }).at(0)?.level, 'error');
-  assert.equal(only({ VIGIE_API_KEY: vigie.VIGIE_API_KEY }, false).at(0)?.level, 'error');
-  assert.equal(only({ ...good, ...vigie, VIGIE_URL: 'http://vigie.example.org' }).at(0)?.level, 'error');
-  const onVercel = only({ ...good, VERCEL_ENV: 'production' });
-  assert.equal(onVercel.length, 1);
-  assert.equal(onVercel[0].level, 'error');
-  assert.deepEqual(only({ ...good, VERCEL_ENV: 'preview' }), []);
-  assert.deepEqual(only({ ...good }), []);
+  missing({ ...bare, VERCEL: '1', VERCEL_ENV: 'production' });
+  missing({ ...bare, VERCEL: '1', VERCEL_ENV: 'preview' });
+  // not a production run (dev, tests): required only when the stack says it is a deployment
+  for (const DEPLOY_ENV of ['production', ' Production', 'preprod', 'PREPROD ']) missing({ ...bare, DEPLOY_ENV }, false);
+  missing({ ...bare, VERCEL_ENV: 'production' }, false);
+  assert.deepEqual(only({ ...bare }, false), []);
+  assert.deepEqual(only({ ...bare, DEPLOY_ENV: 'prod' }, false), []);
   assert.deepEqual(only({}, false), []);
+  // both or neither, and https in production
+  assert.equal(only({ ...bare, VIGIE_URL: vigie.VIGIE_URL }).at(0)?.level, 'error');
+  assert.equal(only({ ...bare, VIGIE_API_KEY: vigie.VIGIE_API_KEY }).at(0)?.level, 'error');
+  assert.equal(only({ VIGIE_API_KEY: vigie.VIGIE_API_KEY }, false).at(0)?.level, 'error');
+  assert.equal(only({ ...good, VIGIE_URL: 'http://vigie.example.org' }).at(0)?.level, 'error');
 });

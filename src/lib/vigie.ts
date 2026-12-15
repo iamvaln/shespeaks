@@ -74,7 +74,7 @@ export async function checkContact(i: { email?: string; phone?: string; ip?: str
   try { data = await res.json(); } catch { data = null; }
   const body200 = readCheck(data);
   if (!body200) {
-    logStatus('/v1/check', res.status);
+    console.error('vigie: /v1/check réponse illisible'); // never the body: it echoes what was sent
     return { ok: false, reason: 'bad_body' };
   }
   return { ok: true, ...body200 };
@@ -114,8 +114,15 @@ export async function linkAccount(checkId: string, candidateId: number): Promise
   if (out && 'res' in out && !out.res.ok) logStatus('/v1/accounts', out.res.status);
 }
 
-/** Asks Vigie to forget an account (erasure). Best effort; a 404 means it was already unknown. */
-export async function forgetAccount(candidateId: number): Promise<void> {
+/**
+ * Asks Vigie to forget an account (erasure). Never throws. True when there is nothing left to forget: Vigie confirmed (a 404 means
+ * it was already unknown), or the integration is off. False when Vigie is on and did not confirm: logged as an error, someone must
+ * ask Vigie again by hand.
+ */
+export async function forgetAccount(candidateId: number): Promise<boolean> {
   const out = await call('DELETE', `/v1/accounts/${candidateId}`);
-  if (out && 'res' in out && !out.res.ok && out.res.status !== 404) logStatus('/v1/accounts', out.res.status);
+  if (!out) return true;
+  if ('res' in out && (out.res.ok || out.res.status === 404)) return true;
+  console.error(`vigie: l’oubli du compte ${candidateId} n’est pas confirmé (${'res' in out ? out.res.status : out.fail})`);
+  return false;
 }

@@ -64,13 +64,18 @@ export function checkEnv(env: Env, opts: { production: boolean }): EnvIssue[] {
     add('warn', ['DATABASE_URL'], 'Sur Vercel, utilise le Transaction pooler de Supabase (port 6543) : les connexions directes (5432) saturent la base en serverless.');
   }
 
-  // --- Vigie: contact verification (required on the VPS stacks, optional elsewhere) ----------------------------
+  // --- Vigie: contact verification ----------------------------------------------------------------------------
+  // Fail closed like the mail provider: required in every production run, whatever DEPLOY_ENV says (absent, « prod », another case),
+  // and preprod included (it is where Vigie is tried before production). Outside a production run (dev, tests) it is required only
+  // when the stack says it is a deployment; otherwise the integration is simply off.
   const vigieUrl = isSet(env.VIGIE_URL);
   const vigieKey = isSet(env.VIGIE_API_KEY);
+  const deployEnv = (env.DEPLOY_ENV ?? '').trim().toLowerCase();
+  const deployed = opts.production || deployEnv === 'production' || deployEnv === 'preprod' || (env.VERCEL_ENV ?? '').trim().toLowerCase() === 'production';
   if (vigieUrl !== vigieKey) {
     add('error', ['VIGIE_URL', 'VIGIE_API_KEY'], 'À renseigner ensemble ou pas du tout : il en manque une, les contrôles de contact seraient désactivés.');
   } else if (!vigieUrl) {
-    if (env.DEPLOY_ENV === 'production' || env.DEPLOY_ENV === 'preprod' || env.VERCEL_ENV === 'production') add('error', ['VIGIE_URL', 'VIGIE_API_KEY'], 'Manquantes. Sur le VPS, les contrôles de contact passent par Vigie : sans elles, aucune adresse ni aucun numéro ne serait vérifié.');
+    if (deployed) add('error', ['VIGIE_URL', 'VIGIE_API_KEY'], 'Manquantes. En production et en préprod (VPS ou Vercel), les contrôles de contact passent par Vigie : sans elles, aucune adresse ni aucun numéro ne serait vérifié.');
   } else if (opts.production && !/^https:\/\/.+/i.test(env.VIGIE_URL!.trim())) {
     add('error', ['VIGIE_URL'], 'Doit commencer par https:// : la clé API passe dans chaque appel.');
   }

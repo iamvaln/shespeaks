@@ -84,7 +84,7 @@ export default async function Settings({ searchParams }: { searchParams: Promise
       {canDomains && (
       <section id="domaines" className="a-card a-stack" aria-labelledby="h-domaines">
         <h2 id="h-domaines" className="a-h2">Domaines email</h2>
-        <p className="a-muted" style={{ margin: 0 }}>Les adresses jetables connues sont déjà refusées à la création d’un dossier et au changement d’adresse. Ici, tu ajoutes un domaine à bloquer, ou une exception à autoriser (elle l’emporte sur la liste des adresses jetables). Une règle vaut aussi pour les sous-domaines. Elle ne touche jamais la connexion à un dossier ou à un compte existant.</p>
+        <p className="a-muted" style={{ margin: 0 }}>Vigie refuse déjà les adresses jetables à la création d’un dossier et au changement d’adresse. Ici, tu ajoutes un domaine à bloquer, ou une exception à autoriser : elle lève seulement les raisons de domaine de Vigie (adresse jetable, domaine sans courrier, faute de frappe), pas les autres. Une règle vaut aussi pour les sous-domaines. Elle ne touche jamais la connexion à un dossier ou à un compte existant.</p>
         {domainRules.length === 0 ? (
           <p className="a-muted" style={{ margin: 0 }}>Aucune règle ajoutée.</p>
         ) : (

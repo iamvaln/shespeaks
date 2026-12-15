@@ -140,8 +140,10 @@ pending.vigie = check.ok ? { checkId: check.checkId, verdict: check.verdict } : 
 ```
 
 - **Téléphone** : Vigie veut le format international avec le `+`
-  (`+237690000000`), sinon il répond 422. P3 est déjà validé par
-  libphonenumber : envoyer `parsePhoneNumber(raw).number` (E.164).
+  (`+237690000000`), sinon il répond 422. `vigie.ts` ne fait que convertir
+  P3 en E.164 (`parsePhoneNumberFromString(raw)?.number`) ; c'est Vigie qui
+  juge le numéro (validité, type de ligne). Un numéro que libphonenumber ne
+  sait pas lire du tout reste une erreur de champ locale, sans appel.
 - **IP** : `requestIp()` de `src/lib/ratelimit.ts` prend déjà la bonne valeur
   (dernière entrée de `X-Forwarded-For`, écrite par Traefik). Ne pas
   l'envoyer si elle vaut `'unknown'`.
