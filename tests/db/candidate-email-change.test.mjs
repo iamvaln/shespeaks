@@ -50,9 +50,11 @@ test('a corrected address is stored normalised, must be verified again, and ends
   assert.equal(await sessions.readSession(key), null);
 });
 
-test('a disposable domain is refused and nothing changes', { skip }, async () => {
+test('a domain blocked by an admin rule is refused and nothing changes', { skip }, async () => {
   const { id, key } = await dossier();
-  assert.deepEqual(await data.changeCandidateEmail(id, 'x@yopmail.com'), { ok: false, msg: REFUSED });
+  await raw`insert into email_domain_rules (domain, kind) values ('blocked.example', 'block') on conflict do nothing`;
+  (await import('../../src/lib/email-domains.ts')).clearDomainRulesCache();
+  assert.deepEqual(await data.changeCandidateEmail(id, 'x@blocked.example'), { ok: false, msg: REFUSED });
   const r = await row(id);
   assert.equal(r.email, 'awa@example.org'); assert.ok(r.email_verified_at);
   assert.ok(await sessions.readSession(key));

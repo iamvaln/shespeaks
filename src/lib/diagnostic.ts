@@ -16,8 +16,8 @@ import { todayIso } from './dates.ts';
 import { mailboxKey } from './contact.ts';
 import { checkChangeRate, checkCreateEmail } from './ratelimit.ts';
 import { checkContact, linkAccount, toE164 } from './vigie.ts';
-import { decide, type Changed, type KeptVigie, type Own } from './vigie-decision.ts';
-import { saveVigieRecheck, saveVigieResult } from './vigie-store.ts';
+import { decide, type Changed, type KeptVigie } from './vigie-decision.ts';
+import { ownFacts, saveVigieRecheck, saveVigieResult } from './vigie-store.ts';
 import { accessUrl, appUrl, candidateConfirmation, candidateStarted, coachNewDiagnostic, deferMail, sendMail } from './mail.ts';
 
 export const BRANCH_LABEL: Record<Branch, string> = {
@@ -75,15 +75,6 @@ type PendingProfile = {
  */
 export function submitScreen(session: Candidate | undefined, screenId: string, values: Answers, ui: Locale, ip = 'unknown', startNew = false, keepEmail?: string): Promise<SubmitResult> {
   return saveScreen(session, screenId, values, ui, ip, startNew, false, keepEmail);
-}
-
-/** What shespeaks knows of her other dossiers (same mailbox, `exceptId` aside): Vigie's « already used » reasons may be her own. */
-async function ownFacts(email: string, e164: string, exceptId?: number): Promise<Own> {
-  const box = mailboxKey(email);
-  const rows = (await all<{ id: number; email: string; whatsapp: string | null }>(
-    `SELECT id,email,whatsapp FROM candidates WHERE email IS NOT NULL AND name IS NOT NULL ORDER BY created_at DESC LIMIT 2000`))
-    .filter((r) => r.id !== exceptId && mailboxKey(r.email) === box);
-  return { sameMailbox: rows.length > 0, samePhoneInMailbox: rows.some((r) => toE164(r.whatsapp ?? '') === e164) };
 }
 
 /** `afterCode`: the address was proven by the code, so the profile is written (and a dossier created when there is none). Never exported as such. */

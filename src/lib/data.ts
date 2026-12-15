@@ -1,7 +1,10 @@
 // Data access for candidates, answers, tracks, subjects, events, refs.
 import { all, get, getSetting, insert, run, tx } from './db.ts';
 import { revokeCandidateSessions } from './sessions.ts';
-import { emailDomainAllowed } from './email-domains.ts';
+import { domainRuleOf } from './email-domains.ts';
+import { checkContact, linkAccount, toE164 } from './vigie.ts';
+import { decide, reasonLabel } from './vigie-decision.ts';
+import { ownFacts, saveVigieRecheck } from './vigie-store.ts';
 import { DICT } from './i18n.ts';
 import { DEFAULT_ANGLES, DEFAULT_DOMAINS, OTHER_EVENT, isEmail, type Answers, type Answer, type Option, type Refs, type Locale, type Branch } from './questions.ts';
 import { norm } from './text.ts';
@@ -191,12 +194,23 @@ export async function changeCandidateEmail(candidateId: number, email: string): 
   const c = await getCandidate(candidateId);
   if (!c) return { ok: false, msg: 'Candidate introuvable.' };
   if ((c.email ?? '').trim().toLowerCase() === e) return { ok: true, changed: false };
-  if (!(await emailDomainAllowed(e))) return { ok: false, msg: DICT.fr.wiz.errors.disposable_email };
+  // Vigie judges the new address only (no IP: the admin's says nothing about her; her old number and name are not re-judged). A typo
+  // alone is accepted as a review reason: the admin typed this address on purpose.
+  const check = await checkContact({ email: e, phone: toE164(c.whatsapp ?? '') ?? undefined, name: c.name ?? undefined, accountRef: candidateId });
+  const own = await ownFacts(e, toE164(c.whatsapp ?? '') ?? '', candidateId);
+  const d = decide({ check, changed: { isNew: false, email: true, phone: false, name: false }, domainRule: await domainRuleOf(e), own, email: e, keepEmail: e });
+  if (d.kind === 'field' && d.errors.P4 === 'disposable_email') return { ok: false, msg: DICT.fr.wiz.errors.disposable_email }; // a domain rule
+  if (d.kind === 'field' || d.kind === 'refuse') {
+    const codes = d.kind === 'refuse' ? d.reasons.map((r) => r.code) : [d.errors.P4 === 'undeliverable_email' ? 'email_domain_no_mail' : 'email_invalid_syntax'];
+    return { ok: false, msg: 'Adresse refusée : ' + codes.map(reasonLabel).join(', ') };
+  }
   await tx(async () => {
     await run('UPDATE candidates SET email=?, email_verified_at=NULL WHERE id=?', e, candidateId);
     await setAnswers(candidateId, { P4: e }); // the form prefills from the answer, and a later profile save rewrites the column from it
     await revokeCandidateSessions(candidateId);
+    if (d.vigie) await saveVigieRecheck(candidateId, d.vigie, ['email']); // her number's and name's reasons stay
   });
+  if (d.vigie) await linkAccount(d.vigie.checkId, candidateId);
   return { ok: true, changed: true };
 }
 

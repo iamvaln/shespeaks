@@ -22,6 +22,8 @@ import { requestIp } from '@/lib/ratelimit';
 import { isEmail } from '@/lib/questions';
 import { clearDomainRulesCache, normaliseRuleDomain } from '@/lib/email-domains';
 import { forgetEmailsOf } from '@/lib/mail';
+import { forgetAccount } from '@/lib/vigie';
+import { clearVigieReview } from '@/lib/vigie-store';
 import { statusRefusal } from '@/lib/status';
 import { exchangeLock, LOCK_MESSAGE, markHandled, mayChooseTrack, tracksWriteRefusal, reopenExchanges, requestPhoto, sendChoice, sendSubject, validatePhoto } from '@/lib/proposals';
 import { pitchToSave } from '@/lib/journey';
@@ -151,6 +153,15 @@ export async function changeCandidateEmailAction(f: FormData) {
   if (!r.changed) return back(cpath(id, tab), 'Adresse inchangée.');
   revalidatePath(`/admin/candidates/${id}`);
   return back(cpath(id, tab), 'Email enregistré : il devra être vérifié de nouveau');
+}
+
+/** « J'ai vérifié »: the coach has looked at what Vigie flagged. */
+export async function clearVigieReviewAction(f: FormData) {
+  const id = num(f, 'id');
+  const m = await onCandidate('candidates.follow', id);
+  await clearVigieReview(id, m.id);
+  revalidatePath(`/admin/candidates/${id}`);
+  return back(cpath(id), 'Vérification notée');
 }
 
 export async function addNoteAction(f: FormData) {
@@ -337,6 +348,7 @@ export async function deleteCandidateAction(f: FormData) {
     await run('DELETE FROM candidates WHERE id=?', id);
   });
   for (const name of files) await removeObject(name);
+  await forgetAccount(id); // Vigie forgets the dossier too; its failure never undoes the deletion
   return back('/admin/candidates', 'Candidate supprimée');
 }
 
