@@ -12,9 +12,9 @@
 
 ## Global Constraints
 
-- **Prérequis :** le chantier des rôles (`feat/roles-permissions`) est fusionné dans `develop` avant la Task 1 ; `feat/vigie` est rebasée dessus. Le fichier `src/lib/authz.ts` (`gate`, `gateCandidate`, `pageGateCandidate`, `can`) et la migration `0026_team_roles.sql` existent.
+- **Prérequis (fait) :** le chantier des rôles est dans `develop` (#90) et `feat/vigie` est rebasée dessus : `src/lib/authz.ts` (`gate`, `gateCandidate`, `canCandidate`, `pageGateCandidate`) et `supabase/migrations/0026_team_roles.sql` existent.
 - Migration de ce chantier : `supabase/migrations/0027_vigie.sql`. Ne jamais modifier une migration existante.
-- Chaque `export async function` de `src/app/admin/actions.ts` commence par `gate(` ou `gateCandidate(` (test `tests/authz-guard.test.ts` du chantier des rôles).
+- Chaque action de `src/app/admin/actions.ts` lit son `id` (`num(f, 'id')`) puis a pour premier `await` le contrôle de permission, par l'aide locale `onCandidate(p, id)` comme `followUpAction` (test `tests/authz-guard.test.ts`).
 - Aucun test n'appelle Vigie : `fetch` passe par `setVigieFetch`.
 - `VIGIE_API_KEY` et les valeurs envoyées (e-mail, numéro, IP, nom) n'apparaissent dans aucun journal, aucune réponse HTTP, aucun composant client.
 - Vigie en échec (désactivé, délai, réseau, toute réponse non 2xx, corps illisible) ne bloque jamais une candidate.
@@ -210,8 +210,8 @@ Dans `saveScreen`, écran `profile`, `!afterCode`, après `validateScreen` et la
 - Test: `tests/db/vigie-admin.test.mjs` (Create)
 
 **Interfaces:**
-- Consumes: `checkContact`, `linkAccount`, `forgetAccount`, `toE164` (Task 1) ; `decide`, `domainRuleOf`, `ruleKind`, `reasonLabel` (Task 2) ; `saveVigieResult`, `clearVigieReview`, `needsReview` (Task 3) ; `gateCandidate` (chantier des rôles).
-- Produces : `clearVigieReviewAction(f: FormData)` — premier `await` : `gateCandidate('candidates.follow', id)`.
+- Consumes: `checkContact`, `linkAccount`, `forgetAccount`, `toE164` (Task 1) ; `decide`, `domainRuleOf`, `ruleKind`, `reasonLabel` (Task 2) ; `saveVigieResult`, `clearVigieReview`, `needsReview` (Task 3) ; `onCandidate` (local à `actions.ts`), `canCandidate` (`src/lib/authz.ts`).
+- Produces : `clearVigieReviewAction(f: FormData)` — `const id = num(f, 'id'); const m = await onCandidate('candidates.follow', id);` puis `clearVigieReview(id, m.id)`.
 
 `changeCandidateEmail(candidateId, email)` : après les contrôles actuels de format et d'identité, `checkContact({ email, phone: toE164(c.whatsapp ?? '') ?? undefined, name: c.name ?? undefined, accountRef: candidateId })` (pas d'IP) ; `decide` avec `changed = { isNew: false, email: true, phone: false, name: false }`, `own` calculé comme en Task 4. `field` ou `refuse` → `{ ok: false, msg: 'Adresse refusée : ' + libellés des raisons (reasonLabel) }` ; règle `block` → le message actuel. `accept` → transaction actuelle + `saveVigieResult` si `vigie` ; `linkAccount` après la transaction.
 
@@ -223,7 +223,7 @@ Dans `saveScreen`, écran `profile`, `!afterCode`, après `validateScreen` et la
   - `clear review needs candidates.follow` : coach sans la candidate (portée `own`) → rien ne change ; coach attribué → `vigie_cleared_by` = son id.
 - [ ] **Step 2: Run** `node --env-file-if-exists=.env.local --experimental-strip-types --no-warnings --test tests/db/vigie-admin.test.mjs` — Expected: FAIL.
 - [ ] **Step 3: Implement** `changeCandidateEmail`, `forgetAccount(id)` en fin de `deleteCandidateAction` (après la transaction et la suppression des fichiers), `clearVigieReviewAction`.
-- [ ] **Step 4: Implement the pages.** Liste : pastille « À vérifier » (`a-pill`, ton orange) quand `needsReview(r)` ; la pastille « Domaine bloqué » n'utilise plus que les règles (`ruleKind(domainOf(email), rules) === 'block'`), libellé de `title` « bloqué par une règle de domaine ». Fiche, sous l'e-mail : si `needsReview`, « À vérifier » + liste des `reasonLabel` + formulaire `clearVigieReviewAction` « J'ai vérifié » (affiché seulement si `canCandidate(m, 'candidates.follow', id)`) ; si `vigie_cleared_at`, « Vérifié par <nom> le <date> ».
+- [ ] **Step 4: Implement the pages.** Liste : pastille « À vérifier » (`a-pill`, ton orange) quand `needsReview(r)` ; la pastille « Domaine bloqué » n'utilise plus que les règles (`ruleKind(domainOf(email), rules) === 'block'`), libellé de `title` « bloqué par une règle de domaine ». Fiche, sous l'e-mail : si `needsReview`, « À vérifier » + liste des `reasonLabel` + formulaire `clearVigieReviewAction` « J'ai vérifié » (affiché seulement si `await canCandidate(me, 'candidates.follow', id)`, `me` venant du `pageGateCandidate` existant de la page) ; si `vigie_cleared_at`, « Vérifié par <nom> le <date> ».
 - [ ] **Step 5: Run** la commande du Step 2, `npm test` (dont `tests/authz-guard.test.ts`) et `npm run typecheck` — Expected: PASS.
 - [ ] **Step 6: Commit** `git commit -m "Coach space: « À vérifier » with reasons, cleared by the coach; admin email change and deletion go through Vigie"`
 
