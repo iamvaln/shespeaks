@@ -17,7 +17,7 @@ test('a complete production config has no issues', () => {
 test('empty production env reports every required variable as an error', () => {
   const n = names({ VERCEL: '1' });
   for (const v of ['DATABASE_URL', 'APP_URL', 'SESSION_SECRET', 'CRON_SECRET', 'SUPABASE_URL+SUPABASE_SERVICE_ROLE_KEY']) assert.ok(n.includes(`error:${v}`), v);
-  assert.ok(n.includes('warn:RESEND_API_KEY') && n.includes('warn:ADMIN_EMAIL'));
+  assert.ok(n.includes('error:RESEND_API_KEY') && n.includes('warn:ADMIN_EMAIL'));
 });
 
 test('placeholders and localhost are rejected in production', () => {
@@ -46,7 +46,7 @@ test('photos on disk: no warning when DATA_DIR is set (the VPS volume), a warnin
 });
 
 test('resend: missing key warns; bad key, missing/invalid/test sender are flagged', () => {
-  assert.ok(names({ ...good, RESEND_API_KEY: undefined }).includes('warn:RESEND_API_KEY'));
+  assert.ok(names({ ...good, RESEND_API_KEY: undefined, DEPLOY_ENV: 'preprod' }).includes('warn:RESEND_API_KEY'));
   assert.ok(names({ ...good, RESEND_API_KEY: 'sk_live_nope' }).includes('error:RESEND_API_KEY'));
   assert.ok(names({ ...good, MAIL_FROM: undefined }).includes('error:MAIL_FROM'));
   assert.ok(names({ ...good, MAIL_FROM: 'not an address' }).includes('error:MAIL_FROM'));
@@ -121,4 +121,15 @@ test('database SSL follows sslmode in the URL, else off only for a local host', 
   assert.equal(databaseSsl('postgres://u:p@127.0.0.1:5432/x'), false);
   assert.equal(databaseSsl('postgresql://u:p@aws-0-eu-west-1.pooler.supabase.com:6543/postgres'), 'require');
   assert.equal(databaseSsl('postgresql://u:p@db:5432/shespeaks'), 'require', 'no sslmode on a remote-looking host keeps today\'s behaviour');
+});
+
+test('a production build refuses to start without a mail provider unless it says it is preprod (fail closed)', () => {
+  for (const DEPLOY_ENV of [undefined, '', 'prod', 'Production'])
+    assert.ok(names({ ...good, RESEND_API_KEY: undefined, DEPLOY_ENV }).includes('error:RESEND_API_KEY'), String(DEPLOY_ENV));
+  assert.ok(names({ ...good, RESEND_API_KEY: undefined, DEPLOY_ENV: ' Preprod ' }).includes('warn:RESEND_API_KEY'));
+  assert.ok(names({ ...good, RESEND_API_KEY: undefined, DEPLOY_ENV: 'production' }).includes('error:RESEND_API_KEY'));
+  assert.ok(names({ ...good, RESEND_API_KEY: '', DEPLOY_ENV: 'production' }).includes('error:RESEND_API_KEY'));
+  assert.ok(names({ ...good, RESEND_API_KEY: undefined, DEPLOY_ENV: 'preprod' }).includes('warn:RESEND_API_KEY'));
+  assert.ok(!names({ ...good, RESEND_API_KEY: undefined, DEPLOY_ENV: 'preprod' }).includes('error:RESEND_API_KEY'));
+  assert.deepEqual(checkEnv({ ...good, DEPLOY_ENV: 'production' }, { production: true }).filter((i) => i.vars.includes('RESEND_API_KEY')), []);
 });

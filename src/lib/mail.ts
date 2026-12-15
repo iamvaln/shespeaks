@@ -1,5 +1,5 @@
 // Email sending via Resend (https://resend.com), or logged-only when RESEND_API_KEY is not set, + bilingual templates.
-import { logText, logSubject } from './maillog.ts';
+import { logText, logSubject, consoleLine } from './maillog.ts';
 import crypto from 'node:crypto';
 import { after } from 'next/server.js';
 import { get, run } from './db.ts';
@@ -84,8 +84,9 @@ export async function sendMail(m: Mail): Promise<'sent' | 'logged' | 'failed'> {
       console.error('[mail] failed', m.kind, m.to, error);
     }
   } else {
-    // Local development only (no mail provider): the raw message, code included, is how a developer reads the code. email_log below never has it.
-    console.log(`[mail:logged] ${m.kind} → ${m.to}\n  ${m.subject}\n  ${logText(m).split('\n').join('\n  ')}`);
+    // No mail provider (local development, preprod, CI): the message, code included, is how a developer reads the code. Never on the
+    // production stack, which also refuses to start without a provider (env.ts). email_log below never has the code.
+    console.log(consoleLine(m, process.env));
   }
   try {
     await run('INSERT INTO email_log (kind,to_addr,subject,body_text,status,error,candidate_id,provider_id) VALUES (?,?,?,?,?,?,?,?)', m.kind, m.to, logSubject(m), logText(m), status, error, m.candidateId ?? null, providerId);
