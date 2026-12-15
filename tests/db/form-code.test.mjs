@@ -98,8 +98,10 @@ test('only finished dossiers: she chooses; a new one is made only when she asks'
   assert.deepEqual(rows.map((r) => r.city), ['douala', 'yaounde']);
 });
 
-test('a disposable domain is refused before any code exists', { skip }, async () => {
+test('a domain blocked by the admins is refused before any code exists', { skip }, async () => {
   const { box, ip } = fresh();
+  await raw`insert into email_domain_rules (domain, kind) values ('yopmail.com', 'block') on conflict do nothing`;
+  (await import('../../src/lib/email-domains.ts')).clearDomainRulesCache();
   const codes = await count('login_codes'); const mails = sent.length;
   const r = await diag.submitScreen(undefined, 'profile', profile(box, { P4: `${box}@yopmail.com` }), 'fr', ip);
   assert.equal(r.errors.P4, 'disposable_email');

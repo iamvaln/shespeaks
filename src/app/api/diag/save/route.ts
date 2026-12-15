@@ -8,7 +8,7 @@ import type { Answers } from '@/lib/questions';
 export const dynamic = 'force-dynamic';
 
 export async function POST(req: NextRequest) {
-  let body: { screen?: string; values?: Answers; startNew?: boolean };
+  let body: { screen?: string; values?: Answers; startNew?: boolean; keepEmail?: unknown };
   try {
     const raw = await req.text();
     if (raw.length > 100_000) return NextResponse.json({ ok: false, errors: {}, fatal: 'bad_request' }, { status: 413 });
@@ -27,7 +27,9 @@ export async function POST(req: NextRequest) {
     if (!r.ok) return NextResponse.json({ ok: false, errors: {}, fatal: 'rate_limited' }, { status: 429, headers: { 'Retry-After': String(r.retryAfterSec) } });
   }
   const locale = await getLocale();
-  const res = await submitScreen(candidate, body.screen, body.values, locale, requestIp(req.headers), body.startNew === true);
+  // « Garder mon adresse » after a suggested domain: the address she keeps (anything but a string is ignored)
+  const keepEmail = typeof body.keepEmail === 'string' ? body.keepEmail : undefined;
+  const res = await submitScreen(candidate, body.screen, body.values, locale, requestIp(req.headers), body.startNew === true, keepEmail);
   // the code is on its way: the dossier does not exist yet (the same answer whether or not the address is known). `devCode` is there
   // only under `next dev`, set by submitScreen.
   if (!res.ok && res.fatal === 'code_needed') return NextResponse.json(res, { status: 202 });
