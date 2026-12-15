@@ -109,6 +109,17 @@ test('admin email change refused with reasons in clear', { skip }, async () => {
   assert.equal(r2.msg, 'Adresse refusée : ' + decision.reasonLabel('email_domain_no_mail'));
 });
 
+test('admin email change to a blocked domain: the rule refuses it and Vigie is not asked', { skip }, async () => {
+  const id = await candidate(A); const before = (await row(id)).email;
+  await raw`insert into email_domain_rules (domain, kind) values ('bloque-adm.org', 'block')`;
+  (await import('../../src/lib/email-domains.ts')).clearDomainRulesCache();
+  const { changeCandidateEmail } = await import('../../src/lib/data.ts');
+  const { DICT } = await import('../../src/lib/i18n.ts');
+  assert.deepEqual(await changeCandidateEmail(id, 'someone@bloque-adm.org'), { ok: false, msg: DICT.fr.wiz.errors.disposable_email });
+  assert.equal(calls.length, 0);
+  assert.equal((await row(id)).email, before);
+});
+
 test('admin email change accepted, linked after', { skip }, async () => {
   const id = await candidate(A); await signIn(A);
   await actions.changeCandidateEmailAction(form({ id, email: 'New.Address@example.org' })).catch((e) => assert.match(e.message, /^redirect /));

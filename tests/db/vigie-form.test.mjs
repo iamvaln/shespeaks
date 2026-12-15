@@ -291,6 +291,35 @@ test('admin block rule refuses even when Vigie is down', { skip }, async () => {
   const r = await diag.submitScreen(undefined, 'profile', profile(box, { P4: `${box}@bloque-vf.org` }), 'fr', ip);
   assert.deepEqual(r, { ok: false, errors: { P4: 'disposable_email' } });
   assert.equal(sent.length, mails);
+  assert.equal(checks().length, 0, 'a blocked address is refused before Vigie is asked');
+});
+
+test('a blocked new address in a session: refused before Vigie and before the change allowance', { skip }, async () => {
+  const { box, ip } = fresh();
+  const c = await dossier(profile(box), ip);
+  await raw`insert into email_domain_rules (domain, kind) values ('bloque-session-vf.org', 'block')`;
+  domains.clearDomainRulesCache();
+  calls = [];
+  for (let i = 0; i < 7; i++) {
+    const r = await diag.submitScreen(c, 'profile', profile(box, { P4: `${box}@bloque-session-vf.org` }), 'fr', ip);
+    assert.deepEqual(r, { ok: false, errors: { P4: 'disposable_email' } }, `try ${i + 1}`);
+  }
+  assert.equal(checks().length, 0);
+  assert.equal((await diag.submitScreen(c, 'profile', profile(box, { P3: '+237 699 112 233' }), 'fr', ip)).ok, true, 'the allowance was not spent');
+});
+
+test('a number change on a dossier whose domain was blocked since is accepted', { skip }, async () => {
+  const { box, ip } = fresh();
+  const c = await dossier(profile(box, { P4: `${box}@bloque-ensuite-vf.org` }), ip);
+  await raw`insert into email_domain_rules (domain, kind) values ('bloque-ensuite-vf.org', 'block')`;
+  domains.clearDomainRulesCache();
+  calls = [];
+  const r = await diag.submitScreen(c, 'profile', profile(box, { P4: `${box}@bloque-ensuite-vf.org`, P3: '+237 699 112 233' }), 'fr', ip);
+  assert.equal(r.ok, true, JSON.stringify(r));
+  assert.equal(checks().length, 1, 'the number is still checked');
+  assert.equal((await row(c.id)).whatsapp, '+237 699 112 233');
+  const named = await diag.submitScreen(c, 'profile', profile(box, { P4: `${box}@bloque-ensuite-vf.org`, P3: '+237 699 112 233', P1: 'Awa Renommée' }), 'fr', ip);
+  assert.equal(named.ok, true, JSON.stringify(named));
 });
 
 test('Vigie disabled: the code is sent and the dossier is unverified', { skip }, async () => {
@@ -376,4 +405,66 @@ test('a cleared review stays cleared when the re-check adds nothing new, and is 
   after = await row(c.id);
   assert.deepEqual(after.vigie_reasons, [{ code: 'ip_vpn', field: 'ip' }, { code: 'phone_voip', field: 'phone' }]);
   assert.equal(after.vigie_cleared_at, null, 'a new reason asks for a new look'); assert.equal(after.vigie_cleared_by, null);
+});
+
+// ---- the verdict of a code-confirmed profile is written with it (final review) ----------------------------------------------
+test('a signed-out re-submit from a clean connection keeps her stored ip flag and its clearance', { skip }, async () => {
+  const { box, ip } = fresh();
+  const c = await flagged(box, ip);
+  const [coach] = await raw`insert into coaches (name, email) values ('Coach', ${`coach-rs-${box}@example.org`}) returning id`;
+  await (await import('../../src/lib/vigie-store.ts')).clearVigieReview(c.id, coach.id);
+  const clean = fresh().ip;
+  assert.equal((await diag.submitScreen(undefined, 'profile', profile(box, { P2: 'yaounde' }), 'fr', clean)).fatal, 'code_needed');
+  const done = await diag.completeProfileWithCode(`${box}@example.org`, lastCode(), clean, false);
+  assert.equal(done.ok, true, JSON.stringify(done));
+  assert.equal(done.candidateId, c.id, 'her open dossier, not a new one');
+  const after = await row(c.id);
+  assert.equal(after.city, 'yaounde');
+  assert.equal(after.vigie_verdict, 'review');
+  assert.deepEqual(after.vigie_reasons, [{ code: 'ip_vpn', field: 'ip' }], 'the earlier connection flag stays');
+  assert.equal(after.vigie_check_id, checks()[0].out.check_id);
+  assert.ok(after.vigie_cleared_at, 'nothing new: the clearance holds');
+  assert.deepEqual(links().map((l) => l.body.account_ref), [String(c.id)]);
+  assert.equal(links()[0].seen.vigie_check_id, after.vigie_check_id, 'linked after the commit');
+});
+
+test('a failure writing the verdict rolls back the profile it goes with', { skip }, async () => {
+  await raw.unsafe(`create or replace function vf_boom() returns trigger language plpgsql as $$
+    begin if new.vigie_check_id = 'chk_boom' then raise exception 'boom'; end if; return new; end $$`);
+  await raw.unsafe('create trigger vf_boom before update on candidates for each row execute function vf_boom()');
+  try {
+    // a new dossier: nothing is created
+    const { box, ip } = fresh();
+    reply = () => ({ ...answer('allow'), check_id: 'chk_boom' });
+    assert.equal((await diag.submitScreen(undefined, 'profile', profile(box), 'fr', ip)).fatal, 'code_needed');
+    await assert.rejects(diag.completeProfileWithCode(`${box}@example.org`, lastCode(), ip, false), /boom/);
+    assert.equal((await raw`select count(*)::int as n from candidates where email = ${`${box}@example.org`}`)[0].n, 0);
+    // an email change: the address stays the old one
+    const other = fresh();
+    reply = () => answer('allow');
+    const c = await dossier(profile(other.box), other.ip);
+    calls = []; reply = () => ({ ...answer('allow'), check_id: 'chk_boom' });
+    const next = `${other.box}nv@example.org`;
+    assert.equal((await diag.submitScreen(c, 'profile', profile(other.box, { P4: next }), 'fr', other.ip)).fatal, 'code_needed');
+    await assert.rejects(diag.completeProfileWithCode(next, lastCode(), other.ip, false, c.id), /boom/);
+    const after = await row(c.id);
+    assert.equal(after.email, `${other.box}@example.org`); assert.notEqual(after.vigie_check_id, 'chk_boom');
+    assert.equal(links().length, 0, 'nothing linked');
+  } finally {
+    await raw.unsafe('drop trigger if exists vf_boom on candidates');
+  }
+});
+
+test('a failed number-only re-check leaves the stored verdict untouched', { skip }, async () => {
+  const { box, ip } = fresh();
+  const c = await flagged(box, ip);
+  const stored = await row(c.id);
+  reply = down;
+  const r = await diag.submitScreen(c, 'profile', profile(box, { P3: '+237 699 112 233' }), 'fr', ip);
+  assert.equal(r.ok, true, JSON.stringify(r));
+  const after = await row(c.id);
+  assert.equal(after.whatsapp, '+237 699 112 233', 'the number is saved');
+  for (const k of ['vigie_check_id', 'vigie_verdict', 'vigie_reasons', 'vigie_checked_at', 'vigie_cleared_at', 'vigie_cleared_by'])
+    assert.deepEqual(after[k], stored[k], k);
+  assert.equal(links().length, 0);
 });

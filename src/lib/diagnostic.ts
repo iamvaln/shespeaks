@@ -77,8 +77,17 @@ export function submitScreen(session: Candidate | undefined, screenId: string, v
   return saveScreen(session, screenId, values, ui, ip, startNew, false, keepEmail);
 }
 
-/** `afterCode`: the address was proven by the code, so the profile is written (and a dossier created when there is none). Never exported as such. */
-async function saveScreen(session: Candidate | undefined, screenId: string, values: Answers, ui: Locale, ip: string, startNew: boolean, afterCode: boolean, keepEmail?: string): Promise<SubmitResult> {
+/** The contact fields Vigie judges (its names): what a whole re-check of an existing dossier covers (the `ip` reasons stay). */
+const CONTACT_FIELDS = ['email', 'phone', 'display_name'];
+
+/**
+ * `afterCode`: the address was proven by the code, so the profile is written (and a dossier created when there is none), with Vigie's
+ * verdict given before the code was sent (`fromCode`). Never exported as such.
+ */
+async function saveScreen(
+  session: Candidate | undefined, screenId: string, values: Answers, ui: Locale, ip: string, startNew: boolean, afterCode: boolean,
+  keepEmail?: string, fromCode?: { vigie?: KeptVigie; vigieFields?: string[] },
+): Promise<SubmitResult> {
   const screen = SCREENS[screenId];
   if (!screen) return { ok: false, errors: {}, fatal: 'unknown_screen' };
   let c = session ? await getCandidate(session.id) : undefined;
@@ -103,13 +112,19 @@ async function saveScreen(session: Candidate | undefined, screenId: string, valu
   if (Object.keys(errors).length) return { ok: false, errors };
   const newEmail = screenId === 'profile' ? String(merged['P4'] ?? '').trim() : '';
   const changing = screenId === 'profile' && !!c && mailboxKey(newEmail) !== mailboxKey(c.email ?? '');
+  // An admin rule judges only an address that counts (a new dossier, or a changed email): a number or name change on a dossier whose
+  // domain was blocked later is not refused for it. A blocked address is a field error like any other, before anything is counted
+  // and before Vigie is asked. A matching `allow` goes to `decide`, which lifts Vigie's domain reasons.
+  const domainRule = screenId === 'profile' && !afterCode && (!c || changing) ? await domainRuleOf(newEmail) : null;
+  if (domainRule === 'block') return { ok: false, errors: { P4: 'disposable_email' } };
 
   // Contact details that are new (a new dossier) or changed (email, number or name) are judged by Vigie before anything is sent or
   // written. A change is counted first, whatever changes: a session must not spend the Vigie key's allowance at API speed. The
   // mailbox allowance comes after Vigie, so a refused address does not use up the allowance of the mailbox it names. Vigie
   // unreachable never blocks her: the dossier is then simply unverified.
-  let vigie: KeptVigie | null = null;
-  let vigieFields: string[] = []; // for an existing dossier, the fields re-checked: the stored reasons of the others are kept
+  let vigie: KeptVigie | null = afterCode ? (fromCode?.vigie ?? null) : null;
+  // for an existing dossier, the fields re-checked: the stored reasons of the others are kept (none known: a whole re-check)
+  let vigieFields: string[] | null = afterCode ? (fromCode?.vigieFields ?? null) : null;
   if (screenId === 'profile' && !afterCode) {
     const name = String(merged['P1'] ?? '');
     const e164 = toE164(String(merged['P3'] ?? ''));
@@ -121,7 +136,7 @@ async function saveScreen(session: Candidate | undefined, screenId: string, valu
       if (c && !(await checkChangeRate(ip, c.id)).ok) return { ok: false, errors: {}, fatal: 'rate_limited' };
       const own = await ownFacts(newEmail, e164, c?.id);
       const check = await checkContact({ email: newEmail, phone: e164, ip, name, accountRef: c?.id });
-      const d = decide({ check, changed, domainRule: await domainRuleOf(newEmail), own, email: newEmail, keepEmail });
+      const d = decide({ check, changed, domainRule, own, email: newEmail, keepEmail });
       if (d.kind === 'field') {
         return { ok: false, errors: d.errors, ...(d.suggestion ? { suggestion: d.suggestion } : {}), ...(d.keepable !== undefined ? { keepable: d.keepable } : {}) };
       }
@@ -141,7 +156,7 @@ async function saveScreen(session: Candidate | undefined, screenId: string, valu
     // only what the profile screen asks, as saved later: whatever else a client sent never reaches the table
     const kept: Answers = {};
     for (const q of visibleQuestions(screen, merged)) if (merged[q.code] !== undefined) kept[q.code] = merged[q.code];
-    const pending: PendingProfile = { answers: kept, locale: ui, startNew, ...(c ? { change: true, candidateId: c.id } : {}), ...(vigie ? { vigie, ...(c ? { vigieFields } : {}) } : {}) };
+    const pending: PendingProfile = { answers: kept, locale: ui, startNew, ...(c ? { change: true, candidateId: c.id } : {}), ...(vigie ? { vigie, ...(c && vigieFields ? { vigieFields } : {}) } : {}) };
     const code = await issueLoginCode({ purpose: 'candidate', email: newEmail, payload: pending });
     await sendCandidateCode(newEmail, ui, code);
     // `devCode` only under `next dev` (same rule as /api/acces): a developer without a mail provider, and the browser check, can type it
@@ -203,7 +218,13 @@ async function saveScreen(session: Candidate | undefined, screenId: string, valu
         p.name, p.city, p.city_other, p.whatsapp, p.email, p.role, p.seniority, id,
       );
       if (afterCode) await run(`UPDATE candidates SET email_verified_at=(now() at time zone 'utc') WHERE id=?`, id); // the code proved this address
-      if (vigie) await saveVigieRecheck(id, vigie, vigieFields); // a new number or name, same address: its verdict goes with it
+      // Vigie's verdict goes with the profile it judged, in this transaction: a new dossier keeps it whole; an existing one merges it
+      // with what it keeps of the fields not re-checked (a signed-out re-submit landing on her open dossier re-checked all three
+      // contact fields, so its stored `ip` reasons and a valid clearance stay)
+      if (vigie) {
+        if (created) await saveVigieResult(id, vigie);
+        else await saveVigieRecheck(id, vigie, vigieFields ?? CONTACT_FIELDS);
+      }
     }
     let newBranch = cur.branch;
     if (screenId === 'diag2') {
@@ -427,15 +448,10 @@ async function applyPendingProfile(to: string, pending: PendingProfile, ip: stri
     const open = rows.find((r) => !r.completed_at);
     target = open ? await getCandidate(open.id) : undefined; // no dossier, or only finished ones and she asked for a new one: created below
   }
-  const res = await saveScreen(target, 'profile', pending.answers, pending.locale, ip, false, true);
+  // Vigie's verdict on these answers, given before the code was sent, is written with them and linked after the commit (saveScreen)
+  const res = await saveScreen(target, 'profile', pending.answers, pending.locale, ip, false, true, undefined,
+    { vigie: pending.vigie, vigieFields: pending.change ? pending.vigieFields : undefined });
   if (!res.ok) return { failed: true, fatal: res.fatal ?? 'invalid' };
-  // Vigie's verdict on these answers, given before the code was sent: kept on the dossier now written, then linked
-  // (a change is merged with what the dossier keeps now of the fields it did not re-check; a new profile is judged whole)
-  if (pending.vigie) {
-    if (pending.change && pending.vigieFields) await saveVigieRecheck(res.candidateId, pending.vigie, pending.vigieFields);
-    else await saveVigieResult(res.candidateId, pending.vigie);
-    await linkAccount(pending.vigie.checkId, res.candidateId);
-  }
   return { ok: true, candidateId: res.candidateId, next: res.next, ...(pending.change ? { change: true } : {}) };
 }
 

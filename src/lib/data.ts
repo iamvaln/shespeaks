@@ -194,12 +194,14 @@ export async function changeCandidateEmail(candidateId: number, email: string): 
   const c = await getCandidate(candidateId);
   if (!c) return { ok: false, msg: 'Candidate introuvable.' };
   if ((c.email ?? '').trim().toLowerCase() === e) return { ok: true, changed: false };
+  // an admin block rule refuses the address before Vigie is asked (an `allow` lifts Vigie's domain reasons, in decide)
+  const domainRule = await domainRuleOf(e);
+  if (domainRule === 'block') return { ok: false, msg: DICT.fr.wiz.errors.disposable_email };
   // Vigie judges the new address only (no IP: the admin's says nothing about her; her old number and name are not re-judged). A typo
   // alone is accepted as a review reason: the admin typed this address on purpose.
   const check = await checkContact({ email: e, phone: toE164(c.whatsapp ?? '') ?? undefined, name: c.name ?? undefined, accountRef: candidateId });
   const own = await ownFacts(e, toE164(c.whatsapp ?? '') ?? '', candidateId);
-  const d = decide({ check, changed: { isNew: false, email: true, phone: false, name: false }, domainRule: await domainRuleOf(e), own, email: e, keepEmail: e });
-  if (d.kind === 'field' && d.errors.P4 === 'disposable_email') return { ok: false, msg: DICT.fr.wiz.errors.disposable_email }; // a domain rule
+  const d = decide({ check, changed: { isNew: false, email: true, phone: false, name: false }, domainRule, own, email: e, keepEmail: e });
   if (d.kind === 'field' || d.kind === 'refuse') {
     const codes = d.kind === 'refuse' ? d.reasons.map((r) => r.code) : [d.errors.P4 === 'undeliverable_email' ? 'email_domain_no_mail' : 'email_invalid_syntax'];
     return { ok: false, msg: 'Adresse refusée : ' + codes.map(reasonLabel).join(', ') };

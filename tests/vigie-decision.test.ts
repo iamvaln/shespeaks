@@ -8,11 +8,13 @@ const NONE: Changed = { isNew: false, email: false, phone: false, name: false };
 const own = { sameMailbox: false, samePhoneInMailbox: false };
 const r = (code: string, field: VigieReason['field'], severity: 'block' | 'review', detail?: string): VigieReason => ({ code, field, severity, ...(detail ? { detail } : {}) });
 const ok = (reasons: VigieReason[], lineType?: string): VigieCheck => ({ ok: true, checkId: 'c1', verdict: 'allow', reasons, ...(lineType ? { lineType } : {}) });
-const run = (check: VigieCheck, o: { changed?: Changed; domainRule?: 'allow' | 'block' | null; own?: typeof own; keepEmail?: string } = {}) =>
+const run = (check: VigieCheck, o: { changed?: Changed; domainRule?: 'allow' | null; own?: typeof own; keepEmail?: string } = {}) =>
   decide({ check, changed: o.changed ?? NEW, domainRule: o.domainRule ?? null, own: o.own ?? own, email: 'a@b.cm', keepEmail: o.keepEmail });
 
-test('admin block rule refuses the field even when Vigie failed', () => {
-  assert.deepEqual(run({ ok: false, reason: 'timeout' }, { domainRule: 'block' }), { kind: 'field', errors: { P4: 'disposable_email' } });
+test('an admin block rule is not decide\'s: the caller refuses the address before Vigie is asked', () => {
+  // the type no longer admits 'block'; a JavaScript caller passing it anyway gets no refusal out of decide
+  const d = decide({ check: { ok: false, reason: 'timeout' }, changed: NEW, domainRule: 'block' as unknown as null, own, email: 'a@b.cm' });
+  assert.deepEqual(d, { kind: 'accept', vigie: null });
 });
 
 test('Vigie failure accepts unverified', () => {
@@ -40,6 +42,20 @@ test('admin allow rule lifts domain reasons only', () => {
   const d = run(ok([r('email_disposable_domain', 'email', 'block')]), { domainRule: 'allow' });
   assert.equal(d.kind, 'accept');
   assert.equal(d.kind === 'accept' && d.vigie?.verdict, 'allow');
+});
+
+test('admin allow rule lifts a typo too: no suggestion, the address is kept as typed', () => {
+  const d = run(ok([r('email_domain_typo', 'email', 'review', 'gmail.com')]), { domainRule: 'allow' });
+  assert.deepEqual(d, { kind: 'accept', vigie: { checkId: 'c1', verdict: 'allow', reasons: [] } });
+  const e = run(ok([r('email_domain_typo', 'email', 'review', 'gmail.com'), r('ip_vpn', 'ip', 'review')]), { domainRule: 'allow' });
+  assert.deepEqual(e, { kind: 'accept', vigie: { checkId: 'c1', verdict: 'review', reasons: [{ code: 'ip_vpn', field: 'ip' }] } });
+});
+
+test('a reason code named like an Object property never throws', () => {
+  for (const code of ['constructor', 'toString', '__proto__', 'hasOwnProperty']) {
+    assert.deepEqual(run(ok([r(code, 'email', 'block')])), { kind: 'refuse', reasons: [{ code, field: 'email' }] }, code);
+    assert.equal(reasonLabel(code), code, code);
+  }
 });
 
 test('her own dossiers are not duplicates', () => {

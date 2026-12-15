@@ -1,4 +1,6 @@
 // What to do with Vigie's answer: pure, no database, no network. The caller supplies the admin domain rule and what it knows of her own dossiers.
+// An admin `block` rule never reaches here: the caller refuses such an address before Vigie is asked, and only when the address counts
+// (a new dossier or a changed email), so a number or name change on a dossier whose domain was blocked later is never refused for it.
 import type { VigieCheck, VigieReason } from './vigie.ts';
 
 export type Changed = { isNew: boolean; email: boolean; phone: boolean; name: boolean };
@@ -23,9 +25,9 @@ const TYPING: Record<string, ['P3' | 'P4', string]> = {
 const verdictOf = (rs: readonly VigieReason[]): 'allow' | 'review' | 'block' =>
   rs.some((x) => x.severity === 'block') ? 'block' : rs.length > 0 ? 'review' : 'allow';
 
-export function decide(i: { check: VigieCheck; changed: Changed; domainRule: 'allow' | 'block' | null; own: Own; email: string; keepEmail?: string }): Decision {
+/** `domainRule`: the admin rule of the address's domain, `allow` or none (a `block` is the caller's, see above). */
+export function decide(i: { check: VigieCheck; changed: Changed; domainRule: 'allow' | null; own: Own; email: string; keepEmail?: string }): Decision {
   const { check, changed, domainRule, own } = i;
-  if (domainRule === 'block') return { kind: 'field', errors: { P4: 'disposable_email' } };
   if (!check.ok) return { kind: 'accept', vigie: null };
 
   let reasons = check.reasons.filter((x) =>
@@ -43,7 +45,7 @@ export function decide(i: { check: VigieCheck; changed: Changed; domainRule: 'al
 
   if (verdict === 'block') {
     const blocking = reasons.filter((x) => x.severity === 'block');
-    if (blocking.every((x) => x.code in TYPING)) {
+    if (blocking.every((x) => Object.hasOwn(TYPING, x.code))) {
       const errors: { P3?: string; P4?: string } = {};
       for (const x of blocking) { const [f, e] = TYPING[x.code]; errors[f] ??= e; }
       return { kind: 'field', errors };
@@ -96,4 +98,4 @@ export const REASON_LABELS: Record<string, string> = {
   impersonation_lookalike: 'nom avec des caractères qui imitent un autre nom',
 };
 
-export const reasonLabel = (code: string): string => REASON_LABELS[code] ?? code;
+export const reasonLabel = (code: string): string => (Object.hasOwn(REASON_LABELS, code) ? REASON_LABELS[code] : code);

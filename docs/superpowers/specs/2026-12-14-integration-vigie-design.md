@@ -90,8 +90,11 @@ Sortie : `accept` (avec le verdict à garder), `field` (erreurs de champ à mont
    raisons dont le `field` a changé (`email`, `phone` ou `display_name`) ; les raisons `ip` ne comptent que pour un nouveau dossier.
    Sans cette règle, une candidate qui change de numéro pourrait être refusée parce que son domaine, déjà prouvé par un code, est
    entré depuis dans une liste jetable.
-1. **Règles de domaine de l'admin** (`email_domain_rules`, sous-domaines compris, `allow` prime sur `block` comme aujourd'hui) :
-   - `block` → refus, erreur de champ `disposable_email` sur P4, quoi que dise Vigie (comportement actuel conservé) ;
+1. **Règles de domaine de l'admin** (`email_domain_rules`, sous-domaines compris, `allow` prime sur `block` comme aujourd'hui).
+   Elles ne jugent qu'une adresse qui compte (nouveau dossier ou e-mail changé, règle 0) :
+   - `block` → refus, erreur de champ `disposable_email` sur P4, quoi que dise Vigie (comportement actuel conservé). Ce refus est
+     fait par l'appelant **avant** l'appel à Vigie et avant le plafond des modifications, comme le faisait la validation de
+     l'écran : aucun appel, rien de compté. `decide` ne reçoit donc jamais `block` (son entrée n'admet que `allow` ou rien) ;
    - `allow` → on retire les raisons de domaine : `email_disposable_domain`, `email_domain_no_mail`, `email_domain_typo`.
 2. **Raisons qui sont les siennes** (anti-objectif « ancienne candidate ») : on retire `email_alias_of_existing_account` si un
    dossier shespeaks a le même `mailboxKey` que l'e-mail saisi, et `phone_already_used` si un dossier **de cette même boîte** a le
@@ -119,8 +122,9 @@ jetable ou sans courrier (`block`), seul le bouton **Utiliser** est proposé.
 
 ### Où l'appeler
 
-Tous les cas sont sur l'écran `profile`, après `validateScreen` (champs obligatoires, format). L'appel à Vigie se place **après**
-les plafonds par IP et par dossier, et **avant** le plafond par boîte (`checkCreateEmail`) :
+Tous les cas sont sur l'écran `profile`, après `validateScreen` (champs obligatoires, format), puis après la règle `block` de
+l'admin quand l'adresse compte (règle 1 : erreur de champ, sans appel ni décompte). L'appel à Vigie se place **après** les
+plafonds par IP et par dossier, et **avant** le plafond par boîte (`checkCreateEmail`) :
 
 - nouveau dossier : `checkCreateIp` (30 par heure et par IP) est déjà compté dans `api/diag/save` avant `saveScreen` ;
 - modification en session : `checkChangeRate` (5 par jour et par dossier, 20 par heure et par IP) est compté pour **toute**
@@ -131,8 +135,8 @@ les plafonds par IP et par dossier, et **avant** le plafond par boîte (`checkCr
 
 | Cas | `account_ref` | Si accepté |
 |---|---|---|
-| nouveau dossier (pas de session) | — | le résultat (`checkId`, verdict, codes) va dans le `PendingProfile` du code ; le dossier est créé quand le code est tapé (`applyPendingProfile`), puis relié |
-| e-mail changé (session) | `c.id` | idem : le résultat attend le code, le dossier est mis à jour puis relié |
+| nouveau dossier (pas de session) | — | le résultat (`checkId`, verdict, codes) va dans le `PendingProfile` du code ; quand le code est tapé (`applyPendingProfile`), le résultat est écrit dans la transaction qui crée le dossier (ou met à jour son dossier ouvert), puis le dossier est relié |
+| e-mail changé (session) | `c.id` | idem : le résultat attend le code, il est écrit dans la transaction qui met à jour le dossier, puis le dossier est relié |
 | numéro ou nom changé, même e-mail (session) | `c.id` | enregistré tout de suite, verdict mis à jour, dossier relié **après** la transaction |
 | rien de tout cela | pas d'appel | rien ne change |
 
@@ -144,7 +148,7 @@ transaction qui crée ou met à jour le dossier, jamais dedans, et ne la fait ja
 
 **Admin — changer l'adresse d'un dossier** (`changeCandidateEmail`, `data.ts`, réservé aux admins par le chantier des rôles) :
 même appel, sans IP (celle de l'admin ne dit rien de la candidate), `account_ref` = le dossier. Seules les raisons `email` comptent
-(règle 0). Les règles de domaine s'appliquent comme au formulaire. Un `block` est refusé avec les **raisons en clair** pour
+(règle 0). Les règles de domaine s'appliquent comme au formulaire : un `block` refuse l'adresse avant l'appel à Vigie. Un `block` est refusé avec les **raisons en clair** pour
 l'admin (« domaine jetable », « domaine sans courrier »…) : ce n'est pas une fraudeuse, elle doit comprendre. Pour passer outre,
 elle ajoute une règle `allow` pour le domaine. Accepté → dossier relié.
 
@@ -160,7 +164,8 @@ Migration `0027_vigie.sql` (le chantier des rôles, livré avant, prend `0026`),
 | `vigie_checked_at timestamp` | date de la vérification |
 | `vigie_cleared_at timestamp`, `vigie_cleared_by integer` | une coach a levé le « à vérifier » |
 
-Un nouveau dossier garde le résultat accepté tel quel. Pour un dossier existant, une revérification acceptée fusionne : les raisons
+Un nouveau dossier garde le résultat accepté tel quel. Pour un dossier existant (y compris le profil renvoyé sans session qui
+retombe sur son dossier ouvert : l'e-mail, le numéro et le nom y sont revérifiés, pas l'`ip`), une revérification acceptée fusionne : les raisons
 gardées des champs qui n'ont pas été revérifiés restent, celles des champs revérifiés sont remplacées par les nouvelles, et le verdict
 vaut `review` s'il reste au moins une raison, sinon `allow` (le `check_id` et la date sont ceux de la revérification). `vigie_cleared_*`
 ne revient à `NULL` que si la revérification apporte une raison qui n'était pas gardée : une nouvelle raison redemande un regard, une
