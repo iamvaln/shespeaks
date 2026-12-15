@@ -1,7 +1,7 @@
 # Vérification des coordonnées par Vigie — conception
 
-Date : 2026-12-14. Dépend de deux changements de Vigie en cours (option `phone_mobile_only` par client, champ `account_ref` dans
-`POST /v1/check`) et vient **après** le chantier des rôles et permissions (`feat/roles-permissions`). Références : `docs/integration.md` du dépôt `iamvaln/vigie` (guide générique) et
+Date : 2026-12-14. S'appuie sur deux ajouts de Vigie livrés le 2026-12-14 (iamvaln/vigie#8) : le type de ligne du numéro dans la réponse de
+`POST /v1/check` (`phone.line_type`) et le champ `account_ref` pour revérifier un compte existant et vient **après** le chantier des rôles et permissions (`feat/roles-permissions`). Références : `docs/integration.md` du dépôt `iamvaln/vigie` (guide générique) et
 `docs/integration-vigie-shespeaks.md` (première note d'intégration, que ce document remplace là où ils divergent).
 
 ## Intention
@@ -19,8 +19,8 @@ Aujourd'hui, sur l'écran « Ton profil » (`saveScreen`, `src/lib/diagnostic.ts
 | domaine qui reçoit du courrier (MX, A/AAAA) | `emailDomainAccepts`, `contact.ts` | production seulement, à chaque enregistrement du profil |
 | domaine jetable (liste embarquée de 190 Ko) ou bloqué par l'admin | `emailDomainAllowed`, `email-domains.ts` | nouveau dossier ou changement d'e-mail, partout |
 
-Vigie fait tout cela (et plus : numéros SMS jetables, fautes de frappe, doublons, Tor/VPN, usurpation du nom), une fois l'option
-`phone_mobile_only` activée pour le client `shespeaks`.
+Vigie fait tout cela (et plus : numéros SMS jetables, fautes de frappe, doublons, Tor/VPN, usurpation du nom). Pour le mobile, Vigie
+ne juge pas : il donne le type de ligne (`phone.line_type`), et c'est shespeaks qui refuse ce qui ne peut pas être un mobile.
 
 ## Objectifs
 
@@ -97,12 +97,17 @@ Sortie : `accept` (avec le verdict à garder), `field` (erreurs de champ à mont
    dossier shespeaks a le même `mailboxKey` que l'e-mail saisi, et `phone_already_used` si un dossier **de cette même boîte** a le
    même numéro E.164. Pour une modification, `account_ref` fait déjà ce travail côté Vigie pour le dossier lui-même ; cette règle
    couvre les autres dossiers de la même personne. C'est sûr : l'e-mail sera prouvé par le code avant que le dossier n'existe.
+2bis. **Type de ligne.** Si le numéro compte (nouveau dossier ou numéro changé) et que `phone.line_type` est l'un de `fixed_line`,
+   `toll_free`, `premium_rate`, `shared_cost`, `personal_number`, `pager`, `uan`, `voicemail`, shespeaks ajoute la raison locale
+   `phone_not_mobile` (champ `phone`, sévérité `block`, détail = le type). `mobile`, `fixed_line_or_mobile` (États-Unis, Canada),
+   `voip`, `unknown` ou l'absence de `phone` ne sont jamais refusés : c'est la liste de shespeaks d'aujourd'hui, et celle que
+   recommande le guide de Vigie.
 3. **Verdict recalculé** sur les raisons restantes, avec la règle de Vigie : une raison de sévérité `block` → `block` ; sinon au
    moins une raison → `review` ; sinon `allow`. (Sans retrait, il vaut le verdict de Vigie.)
 4. **Ce que voit la personne**, par ordre de priorité :
    - `email_domain_typo` présent (même si le verdict est `block`) → erreur `email_typo` sur P4, avec la suggestion ;
    - `email_invalid_syntax` → `invalid_email` sur P4 ; `email_domain_no_mail` → `undeliverable_email` sur P4 ;
-   - `phone_invalid` ou `phone_not_mobile` → `invalid_whatsapp` sur P3 ;
+   - `phone_invalid` ou `phone_not_mobile` (voir « Type de ligne ») → `invalid_whatsapp` sur P3 ;
    - ces erreurs de champ sont montrées **seulement si le verdict est `block`**, sauf la faute de frappe (voir plus bas) ;
    - tout autre `block` → refus neutre (`fatal: 'signup_refused'`), sans raison.
 
@@ -182,8 +187,8 @@ devra faire de même (note à porter dans sa conception).
 - README et `docs/deploy-vps.md` : les deux variables, et ce que fait l'intégration désactivée.
 - **Ordre de mise en service.** Vigie rejette un champ inconnu (`deny_unknown_fields`) : sans le changement `account_ref` déployé,
   chaque modification de coordonnées recevrait un 422 et passerait non vérifiée. Donc : (1) Vigie déployé en préprod et en
-  production avec `account_ref` et `phone_mobile_only` ; (2) client `shespeaks` réglé dans les deux environnements :
-  `phone_mobile_only: true`, `velocity_review_threshold: 30` (voir plus bas), mots-clés protégés vérifiés (au moins `shespeaks`) ;
+  production avec `account_ref` et `phone.line_type` (#8) ; (2) client `shespeaks` réglé dans les deux environnements :
+  `velocity_review_threshold: 30` (voir plus bas), mots-clés protégés vérifiés (au moins `shespeaks`) ;
   (3) shespeaks en préprod, tests ci-dessous ; (4) shespeaks en production.
 - **Rafales par IP.** Par défaut, Vigie met en `review` à partir de 10 vérifications par heure depuis une IP. Une salle de DevFest
   sur un même Wi-Fi, ou des téléphones derrière la même IP d'opérateur, y arriveraient vite. shespeaks accepte déjà 30 débuts de

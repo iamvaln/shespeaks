@@ -8,7 +8,7 @@
 
 **Tech Stack:** Next.js 15 (App Router, server actions), TypeScript lancé par `node --experimental-strip-types`, Postgres (`postgres`), `node:test`, `libphonenumber-js`.
 
-**Spec:** `docs/superpowers/specs/2026-12-14-integration-vigie-design.md`. API de Vigie : `README.md` et `docs/integration.md` du dépôt `iamvaln/vigie`, plus les deux ajouts en cours (champ `account_ref` de `POST /v1/check`, code `phone_not_mobile`).
+**Spec:** `docs/superpowers/specs/2026-12-14-integration-vigie-design.md`. API de Vigie : `README.md` et `docs/integration.md` du dépôt `iamvaln/vigie`, dans leur version d'après iamvaln/vigie#8 (`account_ref` dans `POST /v1/check`, `phone: { line_type, country }` dans sa réponse).
 
 ## Global Constraints
 
@@ -19,7 +19,8 @@
 - `VIGIE_API_KEY` et les valeurs envoyées (e-mail, numéro, IP, nom) n'apparaissent dans aucun journal, aucune réponse HTTP, aucun composant client.
 - Vigie en échec (désactivé, délai, réseau, toute réponse non 2xx, corps illisible) ne bloque jamais une candidate.
 - Délai d'un appel : 5000 ms.
-- Codes de Vigie montrés à la candidate : seulement `email_domain_typo`, `email_invalid_syntax`, `email_domain_no_mail`, `phone_invalid`, `phone_not_mobile`. Tout autre refus : message neutre.
+- Raisons montrées à la candidate : seulement `email_domain_typo`, `email_invalid_syntax`, `email_domain_no_mail`, `phone_invalid` et la raison locale `phone_not_mobile` (type de ligne). Tout autre refus : message neutre.
+- Types de ligne refusés (`NOT_MOBILE`) : `fixed_line`, `toll_free`, `premium_rate`, `shared_cost`, `personal_number`, `pager`, `uan`, `voicemail`. Tout autre type, ou pas de `phone` dans la réponse : accepté.
 - Textes en français et en anglais dans `src/lib/i18n.ts`, tutoiement côté candidate, adresse de contact `shespeaks@techiesconnect.org`.
 - Messages de commit : ce qui change et pourquoi, **aucune** ligne d'attribution (`Co-Authored-By`, « Generated with »).
 
@@ -43,7 +44,7 @@
 - Produces (`src/lib/vigie.ts`) :
   - `type VigieField = 'email' | 'phone' | 'ip' | 'username' | 'display_name'`
   - `type VigieReason = { code: string; field: VigieField; severity: 'block' | 'review'; detail?: string }`
-  - `type VigieCheck = { ok: true; checkId: string; verdict: 'allow' | 'review' | 'block'; reasons: VigieReason[] } | { ok: false; reason: 'disabled' | 'timeout' | 'network' | 'http' | 'bad_body'; status?: number }`
+  - `type VigieCheck = { ok: true; checkId: string; verdict: 'allow' | 'review' | 'block'; reasons: VigieReason[]; lineType?: string } | { ok: false; reason: 'disabled' | 'timeout' | 'network' | 'http' | 'bad_body'; status?: number }`
   - `vigieEnabled(env?: Record<string, string | undefined>): boolean` — vrai si `VIGIE_URL` et `VIGIE_API_KEY` sont non vides ; lu à chaque appel, jamais au chargement du module
   - `toE164(raw: string): string | null` — `parsePhoneNumberFromString(raw.trim())?.number ?? null` (import `libphonenumber-js`, métadonnées `min`)
   - `checkContact(i: { email?: string; phone?: string; ip?: string; name?: string; accountRef?: number }): Promise<VigieCheck>`
@@ -55,7 +56,7 @@
   - `disabled without both variables`: sans `VIGIE_URL` ou sans `VIGIE_API_KEY` → `{ ok: false, reason: 'disabled' }` et le fetch simulé n'est jamais appelé ; `linkAccount`/`forgetAccount` n'appellent rien non plus.
   - `sends the check`: `checkContact({ email: 'a@b.cm', phone: '+237 677 12 34 56', ip: '102.244.1.10', name: 'Awa', accountRef: 42 })` → un `POST ${VIGIE_URL}/v1/check`, en-tête `Authorization: Bearer <clé>`, corps JSON exactement `{ email: 'a@b.cm', phone: '+237677123456', ip: '102.244.1.10', display_name: 'Awa', account_ref: '42' }`, et un `signal` présent.
   - `omits what is missing`: `ip: 'unknown'` et `ip: '1.2.3.4:80'` ne sont pas envoyés (`net.isIP` faux) ; `accountRef` absent → pas de `account_ref` ; nom vide → pas de `display_name`.
-  - `reads a 200`: `{ check_id: 'chk_1', verdict: 'review', score: 40, reasons: [{ code: 'phone_voip', field: 'phone', severity: 'review' }], unknown: [] }` → `{ ok: true, checkId: 'chk_1', verdict: 'review', reasons: [...] }`.
+  - `reads a 200`: `{ check_id: 'chk_1', verdict: 'review', score: 40, reasons: [{ code: 'phone_voip', field: 'phone', severity: 'review' }], unknown: [], phone: { line_type: 'voip', country: 'CM' } }` → `{ ok: true, checkId: 'chk_1', verdict: 'review', reasons: [...], lineType: 'voip' }` ; sans `phone`, ou `phone.line_type` qui n'est pas une chaîne → `lineType` absent (pas un échec).
   - `unexpected 200 body is a failure`: `verdict: 'maybe'`, `reasons` absent, corps non JSON → `{ ok: false, reason: 'bad_body' }`.
   - `failures never throw`: fetch qui rejette `TimeoutError` → `reason: 'timeout'` ; `TypeError` → `'network'` ; 401, 422, 429, 500 → `{ ok: false, reason: 'http', status }`.
   - `logs`: 401 et 422 → `console.error` ; 429, 500, délai, réseau → `console.warn` ; aucun message journalisé ne contient la clé, l'e-mail, le numéro ni l'IP envoyés.
@@ -87,13 +88,13 @@
   - `type KeptVigie = { checkId: string; verdict: 'allow' | 'review'; reasons: { code: string; field: string }[] }`
   - `type Decision = { kind: 'accept'; vigie: KeptVigie | null } | { kind: 'field'; errors: { P3?: string; P4?: string }; suggestion?: string; keepable?: boolean } | { kind: 'refuse'; reasons: { code: string; field: string }[] }`
   - `decide(i: { check: VigieCheck; changed: Changed; domainRule: 'allow' | 'block' | null; own: Own; email: string; keepEmail?: string }): Decision`
-  - `REASON_LABELS: Record<string, string>` — libellé FR pour les coachs, une entrée pour chacun des 20 codes : `email_invalid_syntax`, `email_domain_no_mail`, `email_disposable_domain`, `email_domain_typo`, `email_mailbox_not_found`, `email_catch_all`, `email_role_account`, `email_alias_of_existing_account`, `phone_invalid`, `phone_not_mobile`, `phone_known_disposable`, `phone_voip`, `phone_country_mismatch_ip`, `phone_already_used`, `ip_tor`, `ip_vpn`, `ip_datacenter`, `ip_velocity`, `impersonation`, `impersonation_lookalike`
+  - `REASON_LABELS: Record<string, string>` — libellé FR pour les coachs, une entrée pour chacun des 19 codes de Vigie et pour la raison locale `phone_not_mobile` : `email_invalid_syntax`, `email_domain_no_mail`, `email_disposable_domain`, `email_domain_typo`, `email_mailbox_not_found`, `email_catch_all`, `email_role_account`, `email_alias_of_existing_account`, `phone_invalid`, `phone_not_mobile`, `phone_known_disposable`, `phone_voip`, `phone_country_mismatch_ip`, `phone_already_used`, `ip_tor`, `ip_vpn`, `ip_datacenter`, `ip_velocity`, `impersonation`, `impersonation_lookalike`
   - `reasonLabel(code: string): string` — le libellé, ou le code lui-même s'il est inconnu
 
 `decide` suit la section « Décider » de la spec, dans cet ordre :
 1. `domainRule === 'block'` → `{ kind: 'field', errors: { P4: 'disposable_email' } }`, même si `check.ok` est faux.
 2. `!check.ok` → `{ kind: 'accept', vigie: null }`.
-3. Garder les raisons des champs qui comptent : tout si `changed.isNew` ; sinon `email` si `changed.email`, `phone` si `changed.phone`, `display_name` si `changed.name` (jamais `ip` ni `username`).
+3. Garder les raisons des champs qui comptent : tout si `changed.isNew` ; sinon `email` si `changed.email`, `phone` si `changed.phone`, `display_name` si `changed.name` (jamais `ip` ni `username`). Puis, si le numéro compte (`isNew` ou `changed.phone`) et `check.lineType` ∈ `NOT_MOBILE`, ajouter `{ code: 'phone_not_mobile', field: 'phone', severity: 'block', detail: lineType }`.
 4. `domainRule === 'allow'` → retirer `email_disposable_domain`, `email_domain_no_mail`, `email_domain_typo`.
 5. `own.sameMailbox` → retirer `email_alias_of_existing_account` ; `own.samePhoneInMailbox` → retirer `phone_already_used`.
 6. Verdict recalculé : une raison `severity: 'block'` → `block` ; sinon au moins une raison → `review` ; sinon `allow`.
@@ -110,9 +111,10 @@
   - `her own dossiers are not duplicates`: `email_alias_of_existing_account` avec `sameMailbox` → retiré ; `phone_already_used` avec `samePhoneInMailbox: false` → gardé, verdict `review`.
   - `typo comes first, even when blocked`: `email_disposable_domain` + `email_domain_typo` (`detail: 'gmail.com'`) → `field`, `P4: 'email_typo'`, `suggestion: 'gmail.com'`, `keepable: false` ; typo seul → `keepable: true`.
   - `keepEmail only covers the exact address`: typo seul, `keepEmail === email` → `accept`, verdict `review` ; `keepEmail` d'une autre adresse → `field` `email_typo`.
-  - `field errors when every block reason is a typing error`: `phone_not_mobile` → `P3: 'invalid_whatsapp'` ; `email_domain_no_mail` + `phone_invalid` → les deux champs ; `email_domain_no_mail` + `email_disposable_domain` → `refuse`.
+  - `line type`: `lineType: 'fixed_line'` sur un nouveau dossier → `field`, `P3: 'invalid_whatsapp'` ; `fixed_line_or_mobile`, `voip`, `unknown`, absent → `accept` ; `fixed_line` avec `changed = { isNew: false, email: true }` → `accept`.
+  - `field errors when every block reason is a typing error`: `email_domain_no_mail` + `phone_invalid` → les deux champs ; `email_domain_no_mail` + `email_disposable_domain` → `refuse`.
   - `accepted reasons keep code and field only` (pas de `detail` ni `severity` dans `vigie.reasons`).
-  - `every Vigie code has a coach label`: les 20 codes ci-dessus ont une entrée non vide dans `REASON_LABELS` ; `reasonLabel('nouveau')` → `'nouveau'`.
+  - `every Vigie code has a coach label`: les 20 codes ci-dessus (19 de Vigie + `phone_not_mobile`) ont une entrée non vide dans `REASON_LABELS` ; `reasonLabel('nouveau')` → `'nouveau'`.
 - [ ] **Step 3: Run** `node --test --experimental-strip-types tests/vigie-decision.test.ts tests/email-domains.test.ts` — Expected: FAIL.
 - [ ] **Step 4: Implement** `ruleKind`, `domainRuleOf` (`email-domains.ts`) et `src/lib/vigie-decision.ts` (sans accès base ni réseau).
 - [ ] **Step 5: Run** la commande du Step 3 — Expected: PASS.
@@ -172,7 +174,7 @@ Dans `saveScreen`, écran `profile`, `!afterCode`, après `validateScreen` et la
   - `block: no code is sent and the mailbox allowance is untouched` (`email_disposable_domain`) → `fatal: 'signup_refused'`, aucun code envoyé, 4 essais de suite toujours refusés en `signup_refused`, jamais `email_rate_limited`.
   - `review: the dossier is created marked and linked` → après le code, `vigie_verdict = 'review'`, et un `POST /v1/accounts` avec `account_ref` = l'id du dossier, envoyé **après** sa création.
   - `typo: suggestion then kept` → `errors.P4 = 'email_typo'`, `suggestion: 'gmail.com'` ; même envoi avec `keepEmail` = l'adresse → `code_needed`.
-  - `fixed line: a field error` (`phone_not_mobile`) → `errors.P3 = 'invalid_whatsapp'`.
+  - `fixed line: a field error` (réponse `allow` avec `phone: { line_type: 'fixed_line' }`) → `errors.P3 = 'invalid_whatsapp'`.
   - `Vigie down: the code is sent, the dossier is unverified` (fetch qui rejette) → `code_needed`, puis dossier avec `vigie_verdict` `NULL`, aucun `linkAccount`.
   - `number change: re-checked with account_ref` → appel avec `account_ref` = id du dossier, enregistré, verdict mis à jour, lien après la transaction.
   - `same number typed differently is not a change` → aucun appel.
@@ -218,7 +220,7 @@ Dans `saveScreen`, écran `profile`, `!afterCode`, après `validateScreen` et la
 - [ ] **Step 1: Write the failing tests** in `tests/db/vigie-admin.test.mjs` :
   - `admin email change refused with reasons in clear` (`email_disposable_domain`) → `ok: false`, `msg` contient le libellé de `email_disposable_domain`, adresse inchangée.
   - `admin email change accepted, linked after` → adresse changée, `POST /v1/accounts` avec l'id.
-  - `admin email change ignores the old number` : Vigie répond `phone_not_mobile` → acceptée.
+  - `admin email change ignores the old number` : Vigie répond `phone: { line_type: 'fixed_line' }` et `phone_already_used` → acceptée.
   - `delete forgets the dossier in Vigie` : `deleteCandidateAction` (coach admin, `confirm=SUPPRIMER`) → `DELETE /v1/accounts/<id>` appelé après la suppression ; Vigie en panne → suppression faite quand même.
   - `clear review needs candidates.follow` : coach sans la candidate (portée `own`) → rien ne change ; coach attribué → `vigie_cleared_by` = son id.
 - [ ] **Step 2: Run** `node --env-file-if-exists=.env.local --experimental-strip-types --no-warnings --test tests/db/vigie-admin.test.mjs` — Expected: FAIL.
@@ -239,4 +241,4 @@ Dans `saveScreen`, écran `profile`, `!afterCode`, après `validateScreen` et la
 - [ ] **Step 3: README.** Remplacer le paragraphe « Contact checks » : Vigie juge chaque nouvelle coordonnée (renvoi à la spec), intégration désactivée sans les deux variables, règles de domaine de l'admin, préprod qui vérifie pour de vrai (adresses de test dans la liste autorisée de Vigie, vrai numéro mobile).
 - [ ] **Step 4: Run** `npm test && npm run typecheck && npm run test:db && npm run build`, puis le smoke test (`npm run dev` dans un terminal, `BASE=http://localhost:3000 node scripts/smoke.mjs`) — Expected: tout PASS ; le smoke test passe sans Vigie (désactivé).
 - [ ] **Step 5: Commit** `git commit -m "Contact checks now live in Vigie: drop the bundled disposable list, DNS and number checks"`
-- [ ] **Step 6: Corps de la PR** (vers `develop`) : la liste de mise en service de la spec (Vigie déployé avec `account_ref` et `phone_mobile_only` ; client `shespeaks` réglé dans les deux environnements : `phone_mobile_only: true`, `velocity_review_threshold: 30`, mots-clés ; adresses de test dans la liste autorisée de la préprod) et le tableau des tests manuels en préprod.
+- [ ] **Step 6: Corps de la PR** (vers `develop`) : la liste de mise en service de la spec (Vigie déployé avec iamvaln/vigie#8 en préprod et en production ; client `shespeaks` réglé dans les deux environnements : `velocity_review_threshold: 30`, mots-clés ; adresses de test dans la liste autorisée de la préprod) et le tableau des tests manuels en préprod.
