@@ -6,7 +6,13 @@
 //  - next/cache: revalidatePath and revalidateTag do nothing.
 //  - next/server: after(job) runs the job at once; NextResponse is a Response with json() and redirect().
 //  - '@/x' resolves to src/x.ts, or src/x.tsx when that file exists.
+//  - VIGIE_URL and VIGIE_API_KEY are removed from the environment (below).
 import { register } from 'node:module';
+
+// No database test may reach a real Vigie: whatever .env.local or the shell holds, the integration starts off. The tests about Vigie
+// set their own values in beforeEach and answer through setVigieFetch. (`npm run test:db` also blanks them for every file.)
+delete process.env.VIGIE_URL;
+delete process.env.VIGIE_API_KEY;
 
 const modules = {
   'next/server': `
