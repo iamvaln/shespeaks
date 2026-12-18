@@ -1,10 +1,11 @@
-// The speakers' voices on the home page: a short quote from the testimonial of the most recent public talks, with her portrait, each card
-// leading to her talk page (where the whole testimonial is).
+// The speakers' voices on the home page: a short quote from the testimonial of the talks put there, with her portrait, each card
+// leading to her talk page (where the whole testimonial is). A slider: three cards in view on a wide screen, the others one swipe away.
 import Link from 'next/link';
 import type { PublicTalk } from '@/lib/talks';
 import type { Locale } from '@/lib/questions';
 import { t } from '@/lib/i18n';
 import { Icon } from './LandingIcons';
+import { VoicesSlider } from './VoicesSlider';
 
 export function Voices({ talks, locale }: { talks: PublicTalk[]; locale: Locale }) {
   if (!talks.length) return null;
@@ -19,7 +20,7 @@ export function Voices({ talks, locale }: { talks: PublicTalk[]; locale: Locale 
           </div>
           <Link className="lp-link" href="/talks">{d.all} <Icon name="arrow" size={16} /></Link>
         </div>
-        <ul className="lp-voices-list">
+        <VoicesSlider prev={d.prev} next={d.next}>
           {talks.map((x) => (
             <li key={x.id} className="lp-voice">
               <Link href={`/talks/${x.slug}`} className="lp-voice-link">
@@ -32,7 +33,7 @@ export function Voices({ talks, locale }: { talks: PublicTalk[]; locale: Locale 
               </Link>
             </li>
           ))}
-        </ul>
+        </VoicesSlider>
       </div>
     </section>
   );

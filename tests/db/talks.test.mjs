@@ -158,18 +158,21 @@ test('home testimonials: only the talks the coach put on the home page, the othe
   assert.equal((await talks.publicTalks('fr')).length, 3, 'the one off the home page is still listed in Talks');
 });
 
-test('home page: three talks at most; a fourth is refused, naming the three, until one leaves', { skip }, async () => {
+test('home page: HOME_MAX talks at most; one more is refused, naming them, until one leaves', { skip }, async () => {
   await clean();
+  const n = talks.HOME_MAX;
+  const names = Array.from({ length: n + 1 }, (_, i) => `S${i + 1}`);
   const ids = [];
-  for (const n of ['A', 'B', 'C', 'D']) ids.push(await candidate({ name: n }));
-  for (const [i, n] of ['A', 'B', 'C'].entries()) assert.equal((await talks.saveTalk(ids[i], fields({ public_name: n, on_home: true }))).ok, true);
-  const r = await talks.saveTalk(ids[3], fields({ public_name: 'D', on_home: true }));
+  for (const name of names) ids.push(await candidate({ name }));
+  for (let i = 0; i < n; i++) assert.equal((await talks.saveTalk(ids[i], fields({ public_name: names[i], on_home: true }))).ok, true, names[i]);
+  const r = await talks.saveTalk(ids[n], fields({ public_name: names[n], on_home: true }));
   assert.equal(r.ok, false);
-  assert.match(r.msg, /A.*B.*C/s);
-  assert.equal(await talks.hasTalk(ids[3]), false, 'nothing saved');
-  assert.equal((await talks.saveTalk(ids[0], fields({ public_name: 'A', on_home: true, tagline_fr: 'Changée' }))).ok, true, 'one already there can be saved again');
-  await talks.saveTalk(ids[0], fields({ public_name: 'A', on_home: false }));
-  assert.equal((await talks.saveTalk(ids[3], fields({ public_name: 'D', on_home: true }))).ok, true);
+  assert.match(r.msg, new RegExp(`Déjà ${n} talks`));
+  assert.match(r.msg, /S1\b.*S2\b/s);
+  assert.equal(await talks.hasTalk(ids[n]), false, 'nothing saved');
+  assert.equal((await talks.saveTalk(ids[0], fields({ public_name: names[0], on_home: true, tagline_fr: 'Changée' }))).ok, true, 'one already there can be saved again');
+  await talks.saveTalk(ids[0], fields({ public_name: names[0], on_home: false }));
+  assert.equal((await talks.saveTalk(ids[n], fields({ public_name: names[n], on_home: true }))).ok, true);
 });
 
 test('home page: refused without a quote; an unpublished talk leaves it', { skip }, async () => {

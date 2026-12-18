@@ -59,7 +59,7 @@ export const NOT_ON_STAGE = 'Le bloc « Sur le site » s’ouvre quand elle est 
 /** Longest home quote: one or two sentences, a few lines on a card. */
 export const QUOTE_MAX = 240;
 /** Talks on the home page at once: the coach chooses them. */
-export const HOME_MAX = 3;
+export const HOME_MAX = 12; // a slider on the home page: every talk of an edition fits (the first one had six)
 
 export const NO_EVENT = 'Son événement n’est pas dans le calendrier : il doit y être ajouté avant que son talk puisse être publié.';
 
