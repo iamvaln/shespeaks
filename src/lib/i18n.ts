@@ -146,6 +146,8 @@ const fr = {
       eyebrow: 'Elles racontent',
       title: 'Ce qu’elles retiennent de leur talk',
       all: 'Voir tous les talks',
+      prev: 'Témoignage précédent',
+      next: 'Témoignage suivant',
     },
     read: { eyebrow: 'À lire', cta: 'Lire l’article' },
     quote: {
@@ -561,6 +563,8 @@ const en: Dict = {
       eyebrow: 'In their words',
       title: 'What they take away from their talk',
       all: 'See all talks',
+      prev: 'Previous testimonial',
+      next: 'Next testimonial',
     },
     read: { eyebrow: 'Read', cta: 'Read the article' },
     quote: {

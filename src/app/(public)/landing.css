@@ -242,8 +242,16 @@
 }
 
 /* ---------------------------------------------------------------- testimonials */
-.lp-voices-list { list-style: none; margin: 20px 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: 20px; }
-@media (min-width: 1000px) { .lp-voices-list { grid-template-columns: repeat(3, 1fr); } } /* one or two cards keep a card's width */
+/* A slider: the cards scroll sideways and stop on a card; three in view on a wide screen, one and the edge of the next on a phone. */
+.lp-voices-list { list-style: none; margin: 20px 0 0; padding: 2px 0 8px; display: flex; gap: 20px; overflow-x: auto; scroll-snap-type: x mandatory; overscroll-behavior-x: contain; scrollbar-width: none; }
+.lp-voices-list::-webkit-scrollbar { display: none; }
+.lp-voice { flex: 0 0 min(85%, 340px); scroll-snap-align: start; }
+@media (min-width: 1000px) { .lp-voice { flex-basis: calc((100% - 40px) / 3); } }
+.lp-voices-nav { display: flex; gap: 10px; justify-content: flex-end; margin-top: 14px; }
+.lp-voices-nav button { display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 1px solid var(--lp-line); border-radius: 50%; background: #fff; color: var(--lp-navy); cursor: pointer; }
+.lp-voices-nav button:hover:not(:disabled) { border-color: var(--lp-orange); }
+.lp-voices-nav button:disabled { opacity: 0.35; cursor: default; }
+.lp-voices-nav button:focus-visible { outline: 2px solid var(--lp-orange); outline-offset: 2px; }
 .lp-voice-link { display: flex; flex-direction: column; justify-content: space-between; gap: 18px; height: 100%; padding: 24px; border: 1px solid var(--lp-line); border-radius: 16px; background: #fff; color: var(--lp-navy); text-decoration: none; }
 .lp-voice-link:hover { border-color: var(--lp-orange); }
 .lp-voice blockquote { margin: 0; }
