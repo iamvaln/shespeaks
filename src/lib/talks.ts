@@ -2,7 +2,7 @@
 // decided by isPublic (src/lib/proof.ts); PUBLIC_TALK_WHERE is the same rule in SQL, shared with the public photo route.
 import { all, get, insert } from './db.ts';
 import { findEvent, getCandidate, listEvents, eventName, type Candidate, type EventRow, type Subject } from './data.ts';
-import { isPublic, langOf, pickLang, programFigures, talkSlug, type FigureRow, type Figures } from './proof.ts';
+import { isPublic, langOf, pickLang, programFigures, talkSlug, talkTitle, type FigureRow, type Figures } from './proof.ts';
 import type { Locale } from './questions.ts';
 
 const NOW = `(now() at time zone 'utc')`;
@@ -14,6 +14,8 @@ export interface Talk {
   published: number;
   published_at: string | Date | null;
   public_name: string | null;
+  /** The public title, when it differs from the subject title or translates it. */
+  title_fr: string | null; title_en: string | null;
   tagline_fr: string | null; tagline_en: string | null;
   summary_fr: string | null; summary_en: string | null;
   testimonial_fr: string | null; testimonial_en: string | null;
@@ -21,7 +23,7 @@ export interface Talk {
   on_home: number;
 }
 export type TalkFields = {
-  published: boolean; public_name: string;
+  published: boolean; public_name: string; title_fr: string; title_en: string;
   tagline_fr: string; tagline_en: string; summary_fr: string; summary_en: string; testimonial_fr: string; testimonial_en: string;
   quote_fr: string; quote_en: string;
   /** Among the (at most HOME_MAX) talks of the home page. Kept only while the talk is published. */
@@ -117,14 +119,14 @@ export async function saveTalk(candidateId: number, f: TalkFields): Promise<{ ok
   }
   const t = (v: string) => v.trim() || null;
   const talkId = await insert(
-    `INSERT INTO talks (candidate_id, event_id, published, published_at, public_name, tagline_fr, tagline_en, summary_fr, summary_en, testimonial_fr, testimonial_en, quote_fr, quote_en, on_home)
-     VALUES (?, ?, ?, CASE WHEN ?::int = 1 THEN ${NOW} END, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `INSERT INTO talks (candidate_id, event_id, published, published_at, public_name, title_fr, title_en, tagline_fr, tagline_en, summary_fr, summary_en, testimonial_fr, testimonial_en, quote_fr, quote_en, on_home)
+     VALUES (?, ?, ?, CASE WHEN ?::int = 1 THEN ${NOW} END, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT (candidate_id, event_id) DO UPDATE SET published = excluded.published,
-       published_at = COALESCE(talks.published_at, excluded.published_at), public_name = excluded.public_name,
+       published_at = COALESCE(talks.published_at, excluded.published_at), public_name = excluded.public_name, title_fr = excluded.title_fr, title_en = excluded.title_en,
        tagline_fr = excluded.tagline_fr, tagline_en = excluded.tagline_en, summary_fr = excluded.summary_fr, summary_en = excluded.summary_en,
        testimonial_fr = excluded.testimonial_fr, testimonial_en = excluded.testimonial_en,
        quote_fr = excluded.quote_fr, quote_en = excluded.quote_en, on_home = excluded.on_home, updated_at = ${NOW}`,
-    candidateId, event.id, f.published ? 1 : 0, f.published ? 1 : 0, name || null,
+    candidateId, event.id, f.published ? 1 : 0, f.published ? 1 : 0, name || null, t(f.title_fr), t(f.title_en),
     t(f.tagline_fr), t(f.tagline_en), t(f.summary_fr), t(f.summary_en), t(f.testimonial_fr), t(f.testimonial_en), t(f.quote_fr), t(f.quote_en), onHome ? 1 : 0,
   );
   return { ok: true, talkId };
@@ -153,10 +155,12 @@ async function loadPublic(locale: Locale, onlyId?: number): Promise<PublicTalk[]
     const own = photos.filter((p) => p.talk_id === r.id);
     const gallery = own.filter((p) => !p.is_portrait).map((p) => p.id);
     const name = r.public_name?.trim() || '';
+    const talkLang = r.talk_language === 'en' || r.talk_language === 'fr' ? r.talk_language : null;
+    const title = talkTitle(r.subject_title, talkLang, r.title_fr, r.title_en, locale);
     return {
       id: r.id, slug: talkSlug(r.id, name), name,
       tagline: pickLang(r.tagline_fr, r.tagline_en, locale),
-      title: r.subject_title?.trim() || '',
+      title: title.title,
       summary: pickLang(r.summary_fr, r.summary_en, locale),
       testimonial: pickLang(r.testimonial_fr, r.testimonial_en, locale),
       quote: pickLang(r.quote_fr, r.quote_en, locale),
@@ -165,7 +169,7 @@ async function loadPublic(locale: Locale, onlyId?: number): Promise<PublicTalk[]
       portraitId: own.find((p) => p.is_portrait)?.id ?? gallery[0] ?? null,
       photoIds: gallery,
       lang: {
-        title: r.talk_language === 'en' || r.talk_language === 'fr' ? r.talk_language : null,
+        title: title.lang,
         tagline: langOf(r.tagline_fr, r.tagline_en, locale),
         summary: langOf(r.summary_fr, r.summary_en, locale),
         testimonial: langOf(r.testimonial_fr, r.testimonial_en, locale),
