@@ -53,6 +53,18 @@ export function langOf(fr: string | null | undefined, en: string | null | undefi
   return has(locale) ? locale : has(other) ? other : null;
 }
 
+/**
+ * The title of a talk on a public page. The subject title is in the language of her talk; a title written on the talk (FR or EN) wins in
+ * its own language. The asked language first, then the other one, as pickLang does, with the language shown for the `lang` attribute.
+ */
+export function talkTitle(subject: string | null | undefined, talkLanguage: Locale | null, fr: string | null | undefined, en: string | null | undefined, locale: Locale): { title: string; lang: Locale | null } {
+  const own = subject?.trim() || null;
+  if (!fr?.trim() && !en?.trim()) return { title: own ?? '', lang: own ? talkLanguage : null };
+  const byLang = { fr: fr?.trim() || (talkLanguage === 'fr' ? own : null), en: en?.trim() || (talkLanguage === 'en' ? own : null) };
+  const lang = langOf(byLang.fr, byLang.en, locale);
+  return { title: pickLang(byLang.fr, byLang.en, locale) ?? '', lang };
+}
+
 /** Cache of a stage photo: short when public, so a talk unpublished leaves browsers and proxies within minutes; never for a coach preview. */
 export const PHOTO_CACHE = { public: 'public, max-age=300', private: 'private, no-store' } as const;
 

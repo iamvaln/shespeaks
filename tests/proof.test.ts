@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { PHOTO_CACHE, isPublic, langOf, pickLang, programFigures, talkIdFromSlug, talkSlug, type FigureRow } from '../src/lib/proof.ts';
+import { PHOTO_CACHE, isPublic, langOf, pickLang, talkTitle, programFigures, talkIdFromSlug, talkSlug, type FigureRow } from '../src/lib/proof.ts';
 
 const EVENTS = [
   { id: 1, city: 'yaounde', name: 'Yaoundé', title: 'DevFest Yaoundé 2026', event_date: '2026-11-21' },
@@ -107,4 +107,22 @@ test('share preview of a talk: absolute portrait URL on the public address, desc
   assert.deepEqual(short.openGraph.images, ['https://x.org/og/shespeaks.jpg'], 'no portrait: the site default image');
   const en = shareMeta({ title: 'T', name: 'N', summary: null, testimonial: 'Thanks.', portraitId: null }, 'https://x.org', 'en');
   assert.deepEqual(en.openGraph.images, ['https://x.org/og/shespeaks-en.jpg'], 'no portrait, in English: the English default image');
+});
+
+test('talkTitle: the translated title in the asked language, else the subject title in the language of her talk', () => {
+  const subject = 'Automatiser une tâche répétitive';
+  // nothing translated: the subject title, marked in the language of her talk, in both locales
+  assert.deepEqual(talkTitle(subject, 'fr', null, null, 'en'), { title: subject, lang: 'fr' });
+  assert.deepEqual(talkTitle(subject, 'fr', '', '  ', 'fr'), { title: subject, lang: 'fr' });
+  // an English title for a talk given in French: the English page shows it, the French page keeps the subject title
+  assert.deepEqual(talkTitle(subject, 'fr', null, 'Automating a repetitive task', 'en'), { title: 'Automating a repetitive task', lang: 'en' });
+  assert.deepEqual(talkTitle(subject, 'fr', null, 'Automating a repetitive task', 'fr'), { title: subject, lang: 'fr' });
+  // a title in the talk's own language replaces the subject title
+  assert.deepEqual(talkTitle(subject, 'fr', ' Autre titre ', null, 'fr'), { title: 'Autre titre', lang: 'fr' });
+  // a talk given in English with only a French title: each page shows its own language
+  assert.deepEqual(talkTitle('Using AI', 'en', 'Utiliser l’IA', null, 'fr'), { title: 'Utiliser l’IA', lang: 'fr' });
+  assert.deepEqual(talkTitle('Using AI', 'en', 'Utiliser l’IA', null, 'en'), { title: 'Using AI', lang: 'en' });
+  // no talk language known: the subject title, unmarked
+  assert.deepEqual(talkTitle('Titre', null, null, null, 'en'), { title: 'Titre', lang: null });
+  assert.deepEqual(talkTitle(null, null, null, null, 'fr'), { title: '', lang: null });
 });

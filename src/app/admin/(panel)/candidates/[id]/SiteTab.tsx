@@ -57,7 +57,8 @@ export async function SiteTab({ id, canPublish }: { id: number; canPublish: bool
           )}
           {talk?.published && !offStage ? <p style={{ margin: 0 }}><Link href={`/talks/${talkSlug(talk.id, name)}`} target="_blank">Voir sa page</Link></p> : null}
           <label className="a-label">Nom public<input className="a-input" name="public_name" defaultValue={name} maxLength={80} placeholder="Prénom Nom, comme sur son affiche" /></label>
-          <p className="a-sub" style={{ margin: 0, whiteSpace: 'normal' }}>Titre du talk : <strong>{subject?.title || '—'}</strong> (titre du sujet, modifiable dans l’onglet Sujet)</p>
+          <Pair label="Titre du talk" name="title" fr={v(talk?.title_fr)} en={v(talk?.title_en)}
+            hint={`Vide : le titre de son sujet, « ${subject?.title || '—'} », dans la langue de son talk. Remplis l’autre langue pour le traduire.`} />
           <Pair label="Ligne de présentation" name="tagline" fr={v(talk?.tagline_fr)} en={v(talk?.tagline_en)} />
           <Pair label="Résumé du talk" name="summary" fr={v(talk?.summary_fr, d.summary_fr)} en={v(talk?.summary_en, d.summary_en)} rows />
           <Pair label="Témoignage" name="testimonial" fr={v(talk?.testimonial_fr)} en={v(talk?.testimonial_en)} rows />

@@ -562,6 +562,7 @@ export async function saveTalkAction(f: FormData) {
   }
   const r = await saveTalk(id, {
     published: flags.published, public_name: oneLine(str(f, 'public_name')),
+    title_fr: oneLine(str(f, 'title_fr')), title_en: oneLine(str(f, 'title_en')),
     tagline_fr: oneLine(str(f, 'tagline_fr')), tagline_en: oneLine(str(f, 'tagline_en')),
     summary_fr: str(f, 'summary_fr'), summary_en: str(f, 'summary_en'), testimonial_fr: str(f, 'testimonial_fr'), testimonial_en: str(f, 'testimonial_en'),
     quote_fr: oneLine(str(f, 'quote_fr')), quote_en: oneLine(str(f, 'quote_en')),
