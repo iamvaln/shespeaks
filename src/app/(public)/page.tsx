@@ -17,13 +17,17 @@ import { orFallback } from '@/lib/fallback';
 import { Voices } from '@/components/Voices';
 import { ReadCard } from '@/components/ReadCard';
 import { latestArticle } from '@/lib/articles';
+import { siteOpenGraph } from '@/lib/proof';
+import { appUrl } from '@/lib/mail';
 import './articles/articles.css';
 
 export const dynamic = 'force-dynamic';
 export async function generateMetadata(): Promise<Metadata> {
   const locale = await getLocale();
   const d = t(locale).home;
-  return { title: { absolute: d.metaTitle }, description: d.metaDescription };
+  const site = siteOpenGraph(locale, appUrl());
+  // the home page alone gives its address: the layout's openGraph is inherited by every page, so it cannot carry one
+  return { title: { absolute: d.metaTitle }, description: d.metaDescription, openGraph: { ...site, url: `${appUrl().replace(/\/+$/, '')}/` } };
 }
 
 const FORMAT_ICONS: Record<string, IconName> = { talk: 'mic', workshop: 'users', demo: 'monitor' };
