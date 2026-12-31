@@ -4,8 +4,12 @@ import { declaredPreprod } from './env.ts';
 const CODE_KINDS = new Set(['candidate_code', 'coach_code']);
 const maskCodes = (s: string) => s.replace(/\d{6}/g, '••••••');
 
-/** The one-time coach login and invitation links, and the login codes, are replaced: reading the log can never open a session. */
-export const logText = (m: { kind: string; text: string }): string =>
+/**
+ * The one-time coach login and invitation links, and the login codes, are replaced: reading the log can never open a session. Her
+ * « Ne plus recevoir ces emails » link is not kept either: that choice is hers.
+ */
+export const logText = (m: { kind: string; text: string }): string => withoutToken(m).replace(/(\/desabonnement\?d=)[^&\s]+/g, '$1(lien personnel, non conservé)');
+const withoutToken = (m: { kind: string; text: string }): string =>
   m.kind === 'coach_login' || m.kind === 'coach_invite'
     ? m.text.replace(/(\/admin\/verify\?token=)[A-Za-z0-9_-]+/g, '$1(lien à usage unique, non conservé)')
     : CODE_KINDS.has(m.kind) ? maskCodes(m.text) : m.text;

@@ -154,7 +154,7 @@ export default async function Settings({ searchParams }: { searchParams: Promise
                   <ul className="a-issues" aria-label="Relances dues aujourd’hui">
                     {preview.due.map((d) => (
                       <li key={d.key + d.id}>
-                        <span className={`a-pill ${d.held ? 'is-soft' : 'is-green'}`}>{d.held ? 'Reportée' : 'Partirait'}</span>
+                        <span className={`a-pill ${d.held ? 'is-soft' : 'is-green'}`}>{d.held ? 'Pas envoyée' : 'Partirait'}</span>
                         <div style={{ minWidth: 0 }}><a href={`/admin/candidates/${d.id}`}>{d.name || 'Sans nom'}</a> · {KIND_LABEL[d.kind]} · {d.daysLeft === 0 ? 'jour même' : `J-${d.daysLeft}`} ({d.target.split('-').reverse().join('/')}){d.held ? <div className="a-muted">Pas envoyée aujourd’hui : {d.held}</div> : null}</div>
                       </li>
                     ))}

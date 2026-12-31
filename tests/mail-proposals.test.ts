@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { candidateGreetings2027, candidateCoachMessage, coachCandidateMessage, candidateChoiceSent, candidateClosingReminder, candidateExchangeReminder, candidateSubmitReminder, candidatePhotoRequested, candidateProposalReminder, candidateReadyToSubmit, candidateSubjectSent, coachCandidateAnswered } from '../src/lib/mail.ts';
+import { candidateAssignedEmail, candidateConfirmation, candidateReminder, candidateStarted, coachInvite, coachNewDiagnostic, coachStalledDigest, loginCodeEmail, candidateGreetings2027, candidateCoachMessage, coachCandidateMessage, candidateChoiceSent, candidateClosingReminder, candidateExchangeReminder, candidateSubmitReminder, candidatePhotoRequested, candidateProposalReminder, candidateReadyToSubmit, candidateSubjectSent, coachCandidateAnswered } from '../src/lib/mail.ts';
 
 const url = 'https://shespeaks.test/acces';
 const ai = /\bIA\b|\bAI\b|intelligence artificielle|artificial intelligence|Claude|OpenAI|GPT/i;
@@ -71,9 +71,38 @@ test('message emails: hers to the coaches, the coach\'s to her (FR/EN, pointing 
 });
 
 test('the wishes keep the usual template, with the picture above the text and the signature under it', () => {
-  const m = candidateGreetings2027();
+  const m = candidateGreetings2027('1.x');
   const at = (x: string) => { const i = m.html.indexOf(x); assert.ok(i >= 0, x); return i; };
   assert.ok(at('shespeaks-logo-nuit.png') < at('/email/bonne-annee-2027.jpg') && at('/email/bonne-annee-2027.jpg') < at('Hello chère SheSpeaker,') && at('À très bientôt,') < at('<strong>Valentine Nguemne</strong>'));
   assert.ok(m.text.includes('Valentine Nguemne') && m.text.includes('https://shespeaks.techiesconnect.org'));
   assert.ok(!candidateChoiceSent('Aïcha', url, 'fr').html.includes('/email/'), 'the other emails have no picture');
+});
+
+test('every email says why it was received; only reminders and news carry the link to stop them', () => {
+  const flat = (t: string) => t.replace(/[\s\u00a0\u202f]+/g, ' ');
+  const hrefs = (html: string) => [...html.matchAll(/href="([^"]+)"/g)].map((m) => m[1].replace(/&amp;/g, '&'));
+  const step = { done: 1, total: 6 };
+  for (const loc of ['fr', 'en'] as const) {
+    const why = loc === 'fr' ? 'Tu reçois cet email parce que tu as donné cette adresse' : 'You are receiving this email because you gave this address';
+    const stoppable = [
+      candidateReminder({ name: 'A' }, url, loc, step, '7.sig'), candidateProposalReminder('A', url, loc, '7.sig'),
+      candidateClosingReminder({ name: 'A' }, url, loc, { daysLeft: 1, deadline: 'x', step }, '7.sig'),
+      candidateExchangeReminder('A', url, loc, { what: 'photo', daysLeft: 1, deadline: 'x' }, '7.sig'),
+      candidateSubmitReminder('A', url, loc, { daysLeft: 1, date: 'x', kind: 'cfp', callCloses: null, where: null }, '7.sig'),
+      ...(loc === 'fr' ? [candidateGreetings2027('7.sig')] : []),
+    ];
+    for (const m of stoppable) {
+      assert.equal(m.stop, '7.sig', m.subject);
+      assert.ok(flat(m.text).includes(why) && flat(m.html).includes(why), m.subject);
+      assert.ok(m.text.includes(`/desabonnement?d=7.sig&lang=${loc}`) && hrefs(m.html).some((h) => h.endsWith(`/desabonnement?d=7.sig&lang=${loc}`)), m.subject);
+    }
+    const needed = [candidateStarted({ name: 'A' }, url, loc), candidateConfirmation({ name: 'A' }, url, loc), candidateChoiceSent('A', url, loc), candidateSubjectSent('A', url, loc), candidatePhotoRequested('A', url, loc, 'c'), candidateCoachMessage('A', url, loc, 'b')];
+    for (const m of needed) assert.ok(flat(m.text).includes(why), m.subject);
+    const codes = [loginCodeEmail('123456', loc, 'candidate'), loginCodeEmail('123456', loc, 'coach')];
+    for (const m of codes) assert.match(flat(m.text), loc === 'fr' ? /parce qu’un code a été demandé/ : /because a code was requested/);
+    const team = [coachCandidateMessage({ name: 'A' }, 'b', url), coachCandidateAnswered({ name: 'A' }, 'aucune', null, url), coachStalledDigest('A', []), candidateAssignedEmail('A', 'B', url), coachNewDiagnostic({ name: 'A', eventLabel: 'e', branchLabel: 'b', whatsapp: '1', email: null }, url)];
+    for (const m of team) assert.match(flat(m.text), /parce que tu fais partie de l’équipe SheSpeaks/);
+    for (const m of [...needed, ...codes, ...team, coachInvite('A', 'B', url)]) assert.ok(!m.stop && !m.text.includes('/desabonnement') && !m.html.includes('/desabonnement'), m.subject);
+    for (const m of [...stoppable, ...needed, ...codes, ...team]) assert.ok(m.text.includes('shespeaks@techiesconnect.org') && m.text.includes('/confidentialite?lang='), m.subject);
+  }
 });

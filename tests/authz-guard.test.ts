@@ -239,6 +239,7 @@ const EXEMPT: Record<string, string> = {
   'src/app/api/espace/message/route.ts': 'her space (her session)',
   'src/app/api/espace/repondre/route.ts': 'her space (her session)',
   'src/app/api/espace/soumis/route.ts': 'her space (her session)',
+  'src/app/api/desabonnement/route.ts': 'her « Ne plus recevoir ces emails » link (its signed token)',
   'src/app/api/cron/reminders/route.ts': 'the cron, with its own secret',
   'src/app/api/health/route.ts': 'the healthcheck',
   'src/app/reprendre/[token]/route.ts': 'old personal links: a redirect',
@@ -275,7 +276,7 @@ const routes = appFiles.filter((f) => ROUTE_FILE.test(f));
 
 test('the exceptions exist and are few', () => {
   for (const p of Object.keys(EXEMPT)) assert.ok(existsSync(p), `${p}: listed as an exception but missing`);
-  assert.ok(Object.keys(EXEMPT).length <= 19, 'the list of exceptions stays short');
+  assert.ok(Object.keys(EXEMPT).length <= 20, 'the list of exceptions stays short');
   for (const [p, names] of Object.entries(OPEN_ACTIONS)) {
     const exported = functionsOf(readFileSync(p, 'utf8')).filter((f) => f.exported).map((f) => f.name);
     for (const n of names) assert.ok(exported.includes(n), `${p}: open action ${n} is missing`);

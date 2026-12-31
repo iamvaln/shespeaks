@@ -7,6 +7,7 @@ import { accessUrl, candidateClosingReminder, candidateExchangeReminder, candida
 import { journeyOf } from './proposals.ts';
 import { screenProgress, transmissionFor } from './progress.ts';
 import { mailboxKey } from './contact.ts';
+import { emailsOff, stopToken } from './emails-off.ts';
 import { claimCalendarReminder, lastWrittenAt, mailedToday, releaseCalendarReminder, takenKeys } from './calendar-journal.ts';
 import { pickTier, reminderDue } from './calendar.ts';
 import { daysUntil, isoOrNull, todayIso } from './dates.ts';
@@ -80,12 +81,14 @@ export async function runCalendarReminders(now = new Date(), opts: { dry?: boole
   const mailed = await mailedToday(today);
   const boxes = new Set(mailed.boxes); // a mailbox written to today by any pass is not written to again
   const before = await lastWrittenAt(planned.map((p) => p.id));
+  const off = await emailsOff();
   const cap = opts.max ?? MAX_PER_RUN;
   const sendable: Planned[] = [];
   // the closest date first; among equals, whoever waited longest (two dossiers on one mailbox take turns instead of one always winning)
   for (const p of planned.sort((a, b) => a.daysLeft - b.daysLeft || (before.get(a.id) ?? '').localeCompare(before.get(b.id) ?? '') || a.id - b.id)) {
     const box = mailboxKey(p.c.email ?? '');
-    if (mailed.ids.has(p.id)) p.held = 'déjà prévenue aujourd’hui';
+    if (off(p.c)) p.held = 'elle ne veut plus recevoir de rappels par email';
+    else if (mailed.ids.has(p.id)) p.held = 'déjà prévenue aujourd’hui';
     else if (boxes.has(box)) p.held = 'même boîte mail qu’un autre dossier, au prochain passage';
     else if (sendable.length >= cap) p.held = `plafond de ${cap} par passage`;
     else { boxes.add(box); sendable.push(p); }
@@ -109,11 +112,12 @@ export async function runCalendarReminders(now = new Date(), opts: { dry?: boole
 function mailFor(p: Planned): Mail {
   const c = p.c;
   const url = accessUrl();
+  const stop = stopToken({ id: c.id, email: c.email! });
   const day = (iso: string) => fmtDate(iso, c.locale);
   const base = p.kind === 'closing'
-    ? candidateClosingReminder({ name: c.name ?? '' }, url, c.locale, { daysLeft: p.daysLeft, deadline: day(p.target), step: screenProgress(c, p.transmission) })
+    ? candidateClosingReminder({ name: c.name ?? '' }, url, c.locale, { daysLeft: p.daysLeft, deadline: day(p.target), step: screenProgress(c, p.transmission) }, stop)
     : p.kind === 'exchange'
-      ? candidateExchangeReminder(c.name ?? '', url, c.locale, { what: p.what ?? 'sujet', daysLeft: p.daysLeft, deadline: day(p.target) })
-      : candidateSubmitReminder(c.name ?? '', url, c.locale, { daysLeft: p.daysLeft, date: day(p.target), kind: p.internal ? 'internal' : 'cfp', callCloses: p.internal && p.callCloses ? day(p.callCloses) : null, where: p.where });
+      ? candidateExchangeReminder(c.name ?? '', url, c.locale, { what: p.what ?? 'sujet', daysLeft: p.daysLeft, deadline: day(p.target) }, stop)
+      : candidateSubmitReminder(c.name ?? '', url, c.locale, { daysLeft: p.daysLeft, date: day(p.target), kind: p.internal ? 'internal' : 'cfp', callCloses: p.internal && p.callCloses ? day(p.callCloses) : null, where: p.where }, stop);
   return { ...base, to: c.email!, kind: `calendar_${p.kind}`, candidateId: c.id };
 }

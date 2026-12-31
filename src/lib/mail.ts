@@ -5,6 +5,7 @@ import { after } from 'next/server.js';
 import { get, run } from './db.ts';
 import { resolveAppUrl } from './env.ts';
 import { typoFr } from './text.ts';
+import { CONTACT_EMAIL } from './contact.ts';
 import type { Locale } from './questions.ts';
 
 export const appUrl = () => resolveAppUrl(process.env).url;
@@ -22,7 +23,15 @@ export interface Mail {
   html: string;
   kind: string;
   candidateId?: number | null;
+  /** Reminders and news only: what her « Ne plus recevoir ces emails » link carries (emails-off.ts). */
+  stop?: string;
 }
+
+/** Shown in the preview and the test of a message, where there is no candidate: the page says it is an example. */
+export const STOP_EXAMPLE = 'apercu';
+const stopPage = (token: string, loc: Locale) => `${appUrl()}/desabonnement?d=${encodeURIComponent(token)}&lang=${loc}`;
+/** The mailbox's own « Se désabonner » button (RFC 8058): it posts to this address, no page to open. */
+const stopHeaders = (token: string) => ({ 'List-Unsubscribe': `<${appUrl()}/api/desabonnement?d=${encodeURIComponent(token)}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' });
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -43,7 +52,7 @@ interface Delivered { id: string | null }
 async function resendSend(m: Mail): Promise<Delivered> {
   const key = crypto.randomUUID();
   const replyTo = process.env.MAIL_REPLY_TO?.trim();
-  const body = JSON.stringify({ from: FROM(), to: [m.to], subject: m.subject, html: m.html, text: m.text, ...(replyTo ? { reply_to: replyTo } : {}) });
+  const body = JSON.stringify({ from: FROM(), to: [m.to], subject: m.subject, html: m.html, text: m.text, ...(replyTo ? { reply_to: replyTo } : {}), ...(m.stop ? { headers: stopHeaders(m.stop) } : {}) });
   let lastError = 'unknown error';
   for (let attempt = 1; attempt <= 3; attempt++) {
     try {
@@ -133,11 +142,39 @@ interface Layout {
   cta?: { label: string; url: string };
   signature?: { name: string; role: string; url: string };
   footer?: string;
+  why: keyof (typeof WHY)['fr']; // the reason at the bottom: why this email reached her
+  loc?: Locale; // of the lines at the bottom (French when absent)
+  stop?: string; // the « Ne plus recevoir ces emails » link: reminders and news only
 }
+
+/** Why the email reached its reader, at the bottom of every email. */
+const WHY = {
+  fr: {
+    form: 'Tu reçois cet email parce que tu as donné cette adresse dans le formulaire d’intérêt SheSpeaks.',
+    code: 'Tu reçois cet email parce qu’un code a été demandé pour cette adresse sur le site SheSpeaks.',
+    team: 'Tu reçois cet email parce que tu fais partie de l’équipe SheSpeaks.',
+    invite: 'Tu reçois cet email parce que l’équipe SheSpeaks t’invite à la rejoindre.',
+  },
+  en: {
+    form: 'You are receiving this email because you gave this address in the SheSpeaks interest form.',
+    code: 'You are receiving this email because a code was requested for this address on the SheSpeaks website.',
+    team: 'You are receiving this email because you are part of the SheSpeaks team.',
+    invite: 'You are receiving this email because the SheSpeaks team invites you to join.',
+  },
+} as const;
+const BOTTOM = {
+  fr: { question: 'Une question, ou ce n’est pas toi ? Écris-nous :', privacy: 'Ce que nous faisons de tes données', stop: 'Ne plus recevoir ces emails' },
+  en: { question: 'A question, or not you? Write to us:', privacy: 'What we do with your data', stop: 'Stop receiving these emails' },
+} as const;
 
 function render(l0: Layout): { html: string; text: string } {
   const l: Layout = { ...l0, heading: typoFr(l0.heading), paragraphs: l0.paragraphs.map(typoFr), facts: l0.facts?.map(([k, v]) => [typoFr(k), v] as [string, string]) };
   const logo = `${appUrl()}/brand/shespeaks-logo-nuit.png`;
+  const loc = l.loc ?? 'fr';
+  const [why, b] = [WHY[loc][l.why], BOTTOM[loc]];
+  const privacy = `${appUrl()}/confidentialite?lang=${loc}`;
+  const stop = l.stop ? stopPage(l.stop, loc) : null;
+  const small = (url: string, label: string) => `<a href="${esc(url)}" style="color:#4F5570;text-decoration:underline">${esc(label)}</a>`;
   const html = `<!doctype html><html><body style="margin:0;background:#F4F3F7;font-family:Archivo,'Helvetica Neue',Arial,sans-serif;color:#111528">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#F4F3F7"><tr><td align="center" style="padding:24px 12px">
 <table role="presentation" width="560" cellpadding="0" cellspacing="0" style="max-width:560px;width:100%;background:#fff;border-radius:12px;overflow:hidden;border:1px solid #D9D7E2">
@@ -155,6 +192,7 @@ ${
 ${l.cta ? `<p style="margin:22px 0 8px"><a href="${esc(l.cta.url)}" style="display:inline-block;background:#F5A524;color:#111528;font-weight:700;text-decoration:none;padding:13px 26px;border-radius:999px;font-size:16px">${esc(l.cta.label)}</a></p><p style="margin:0 0 6px;font-size:12px;color:#4F5570;word-break:break-all">${esc(l.cta.url)}</p>` : ''}${l.signature ? `<p style="margin:0;font-size:16px;line-height:24px"><strong>${esc(l.signature.name)}</strong><br>${esc(l.signature.role)}<br><a href="${esc(l.signature.url)}" style="color:#111528">${esc(l.signature.url)}</a></p>` : ''}
 </td></tr>
 <tr><td style="padding:16px 28px;border-top:1px solid #D9D7E2;font-size:12px;color:#4F5570;letter-spacing:.12em;text-transform:uppercase;font-family:'IBM Plex Mono',monospace">${esc(l.footer ?? "SheSpeaks by Techies Connect'")}</td></tr>
+<tr><td style="padding:0 28px 20px;font-size:12px;line-height:18px;color:#4F5570">${esc(why)}<br>${esc(b.question)} ${small(`mailto:${CONTACT_EMAIL}`, CONTACT_EMAIL)}<br>${small(privacy, b.privacy)}${stop ? ` &nbsp;·&nbsp; ${small(stop, b.stop)}` : ''}</td></tr>
 </table></td></tr></table></body></html>`;
   const text = [
     l.heading,
@@ -165,18 +203,25 @@ ${l.cta ? `<p style="margin:22px 0 8px"><a href="${esc(l.cta.url)}" style="displ
     ...(l.signature ? [l.signature.name, l.signature.role, l.signature.url, ''] : []),
     '—',
     l.footer ?? "SheSpeaks by Techies Connect'",
+    '',
+    why,
+    `${b.question} ${CONTACT_EMAIL}`,
+    `${b.privacy} : ${privacy}`,
+    ...(stop ? [`${b.stop} : ${stop}`] : []),
   ].join('\n');
   return { html, text };
 }
 
-type Built = { subject: string; html: string; text: string };
-const build = (subject: string, l: Layout): Built => ({ subject, ...render(l) });
+type Built = { subject: string; html: string; text: string; stop?: string };
+const build = (subject: string, l: Layout): Built => ({ subject, ...render(l), ...(l.stop ? { stop: l.stop } : {}) });
+/** `build` for the team's emails (the admin space is in French). */
+const buildTeam = (subject: string, l: Omit<Layout, 'why'>): Built => build(subject, { ...l, why: 'team', footer: 'SheSpeaks · espace coach' });
 
 /** The one sentence that says what the button to her space asks of her: it opens the sign-in page, not her space. */
 export const accessHint = (loc: Locale) => (loc === 'fr' ? 'Pour entrer, saisis ton email sur la page : on t’envoie un code.' : 'To get in, enter your email on the page: we’ll send you a code.');
-/** `build` for candidate emails: when the button points to her sign-in page, the sentence goes right before it. */
-const buildFor = (loc: Locale) => (subject: string, l: Layout): Built =>
-  build(subject, l.cta && l.cta.url.endsWith('/acces') ? { ...l, paragraphs: [...l.paragraphs, accessHint(loc)] } : l);
+/** `build` for candidate emails (`stop`: a reminder, that she can refuse): when the button points to her sign-in page, the sentence goes right before it. */
+const buildFor = (loc: Locale, stop?: string) => (subject: string, l: Omit<Layout, 'why' | 'loc' | 'stop'>): Built =>
+  build(subject, { ...l, paragraphs: l.cta?.url.endsWith('/acces') ? [...l.paragraphs, accessHint(loc)] : l.paragraphs, why: 'form', loc, stop });
 const first = (name: string | null | undefined) => (name ?? '').trim().split(/\s+/)[0] || '';
 
 // ---------------------------------------------------------------------------
@@ -204,8 +249,10 @@ export function candidateStarted(c: { name: string }, resumeUrl: string, loc: Lo
 }
 
 /** The team's wishes at the end of the first cohort, sent once by hand from the admin (greetings.ts). Written by the founder, in French only. */
-export function candidateGreetings2027(): Built {
+export function candidateGreetings2027(stop: string): Built {
   return build('Merci et belle année 2027, chère SheSpeaker !', {
+    why: 'form',
+    stop,
     image: { path: '/email/bonne-annee-2027.jpg', alt: 'Happy New Year SheSpeaker! 2027' },
     heading: 'Hello chère SheSpeaker,',
     paragraphs: [
@@ -244,8 +291,8 @@ export function candidateConfirmation(c: { name: string }, planUrl: string, loc:
       });
 }
 
-export function candidateReminder(c: { name: string }, resumeUrl: string, loc: Locale, step: { done: number; total: number }): Built {
-  const build = buildFor(loc);
+export function candidateReminder(c: { name: string }, resumeUrl: string, loc: Locale, step: { done: number; total: number }, stop?: string): Built {
+  const build = buildFor(loc, stop);
   return loc === 'fr'
     ? build('Il te reste peu de chose pour finir ton formulaire', {
         heading: `${first(c.name)}, ta scène t’attend`,
@@ -292,8 +339,8 @@ export function candidateReadyToSubmit(name: string, url: string, loc: Locale, i
     ? build('Tout est prêt : tu peux soumettre ta candidature', { heading: `${first(name)}, à toi de jouer`, paragraphs: ['Ton sujet est approuvé et ta photo validée. Soumets ta candidature à l’appel à speakers, puis confirme-le dans ton espace.'], facts, cta: { label: 'Ouvrir mon espace', url } })
     : build('All set: you can submit your application', { heading: `${first(name)}, over to you`, paragraphs: ['Your topic is approved and your photo validated. Submit your application to the call for speakers, then confirm it in your space.'], facts, cta: { label: 'Open my space', url } });
 }
-export function candidateProposalReminder(name: string, url: string, loc: Locale): Built {
-  const build = buildFor(loc);
+export function candidateProposalReminder(name: string, url: string, loc: Locale, stop?: string): Built {
+  const build = buildFor(loc, stop);
   return loc === 'fr'
     ? build('L’équipe SheSpeaks attend ta réponse', { heading: `${first(name)}, un petit rappel`, paragraphs: ['L’équipe SheSpeaks t’a envoyé une proposition il y a deux jours. Réponds-nous depuis ton espace pour avancer vers ta candidature.'], cta: { label: 'Voir la proposition', url } })
     : build('The SheSpeaks team is waiting for your answer', { heading: `${first(name)}, a quick reminder`, paragraphs: ['The SheSpeaks team sent you a proposal two days ago. Answer from your space to move towards your application.'], cta: { label: 'See the proposal', url } });
@@ -303,8 +350,8 @@ const inDays = (n: number, loc: Locale) => (loc === 'fr' ? (n <= 0 ? 'ce soir' :
 const daysLeftFr = (n: number) => `${n} jour${n > 1 ? 's' : ''}`;
 
 /** `daysLeft`: whole days from today to the last day (0 = today). `deadline`: that day, written for her. */
-export function candidateClosingReminder(c: { name: string }, resumeUrl: string, loc: Locale, i: { daysLeft: number; deadline: string; step: { done: number; total: number } }): Built {
-  const build = buildFor(loc);
+export function candidateClosingReminder(c: { name: string }, resumeUrl: string, loc: Locale, i: { daysLeft: number; deadline: string; step: { done: number; total: number } }, stop?: string): Built {
+  const build = buildFor(loc, stop);
   const n = i.daysLeft;
   return loc === 'fr'
     ? build(n <= 0 ? 'Dernier jour pour envoyer ton intérêt SheSpeaks' : `Plus que ${daysLeftFr(n)} pour envoyer ton intérêt SheSpeaks`, {
@@ -332,8 +379,8 @@ export function candidateClosingReminder(c: { name: string }, resumeUrl: string,
 }
 
 /** She has to answer her coach (choose a topic, approve a subject, add a photo) before the internal submission date. */
-export function candidateExchangeReminder(name: string, url: string, loc: Locale, i: { what: 'choix' | 'sujet' | 'photo'; daysLeft: number; deadline: string }): Built {
-  const build = buildFor(loc);
+export function candidateExchangeReminder(name: string, url: string, loc: Locale, i: { what: 'choix' | 'sujet' | 'photo'; daysLeft: number; deadline: string }, stop?: string): Built {
+  const build = buildFor(loc, stop);
   const fr = { choix: ['L’équipe SheSpeaks attend ton choix de sujet', 'L’équipe SheSpeaks t’a proposé des sujets : choisis celui que tu préfères depuis ton espace.'], sujet: ['L’équipe SheSpeaks attend ta réponse sur ton sujet', 'L’équipe SheSpeaks t’a envoyé ton sujet ajusté : approuve-le, ou demande des changements, depuis ton espace.'], photo: ['L’équipe SheSpeaks attend ta photo', 'L’équipe SheSpeaks attend ta photo de speaker : ajoute-la depuis ton espace.'] }[i.what];
   const en = { choix: ['The SheSpeaks team is waiting for your choice of topic', 'The SheSpeaks team suggested topics: pick the one you prefer from your space.'], sujet: ['The SheSpeaks team is waiting for your answer on your topic', 'The SheSpeaks team sent you your adjusted topic: approve it, or ask for changes, from your space.'], photo: ['The SheSpeaks team is waiting for your photo', 'The SheSpeaks team is waiting for your speaker photo: add it from your space.'] }[i.what];
   return loc === 'fr'
@@ -345,8 +392,8 @@ export function candidateExchangeReminder(name: string, url: string, loc: Locale
  * Her topic is approved and her photo validated: she has to submit. `kind`: whether the date is the team's internal date or the call's
  * own closing; `callCloses` is the call's closing when the date is the internal one.
  */
-export function candidateSubmitReminder(name: string, url: string, loc: Locale, i: { daysLeft: number; date: string; kind: 'internal' | 'cfp'; callCloses: string | null; where: string | null }): Built {
-  const build = buildFor(loc);
+export function candidateSubmitReminder(name: string, url: string, loc: Locale, i: { daysLeft: number; date: string; kind: 'internal' | 'cfp'; callCloses: string | null; where: string | null }, stop?: string): Built {
+  const build = buildFor(loc, stop);
   const n = i.daysLeft;
   const facts = i.where ? ([[loc === 'fr' ? 'Où soumettre' : 'Where to submit', i.where]] as [string, string][]) : undefined;
   const when = inDays(n, loc);
@@ -386,7 +433,7 @@ export function candidateCoachMessage(name: string, url: string, loc: Locale, bo
 /** The candidate wrote to the coaches; `about`: the exchange she answers under, if any. */
 export function coachCandidateMessage(c: { name: string }, body: string, ficheUrl: string, about: string | null = null): Built {
   const line = `${c.name} t’a écrit`;
-  return build(`${c.name} a écrit un message`, { heading: line, paragraphs: [...(about ? [`À propos de : ${about}`] : []), 'Son message :', body], cta: { label: 'Répondre sur sa fiche', url: ficheUrl }, footer: 'SheSpeaks · espace coach' });
+  return buildTeam(`${c.name} a écrit un message`, { heading: line, paragraphs: [...(about ? [`À propos de : ${about}`] : []), 'Son message :', body], cta: { label: 'Répondre sur sa fiche', url: ficheUrl } });
 }
 const ANSWER_LABEL: Record<string, string> = {
   choisie: 'a choisi un sujet', aucune: 'ne retient aucun des sujets proposés', approuvee: 'approuve son sujet', changements: 'demande des changements sur son sujet',
@@ -395,7 +442,7 @@ const ANSWER_LABEL: Record<string, string> = {
 /** `topic`: the title of the topic she chose, from the frozen copy of the choice; `ideas`: what she imagines for it (« choisie » only). */
 export function coachCandidateAnswered(c: { name: string }, what: string, comment: string | null, ficheUrl: string, topic: string | null = null, ideas: string[] = []): Built {
   const line = `${c.name} ${ANSWER_LABEL[what] ?? 'a répondu'}${topic ? ` : « ${topic} »` : ''}`;
-  return build(line, {
+  return buildTeam(line, {
     heading: line,
     paragraphs: [
       ...(ideas.length ? ['Ce qu’elle a imaginé :', ...ideas] : []),
@@ -403,7 +450,6 @@ export function coachCandidateAnswered(c: { name: string }, what: string, commen
       ...(!ideas.length && !comment ? ['Ouvre sa fiche pour la suite.'] : []),
     ],
     cta: { label: 'Ouvrir la fiche', url: ficheUrl },
-    footer: 'SheSpeaks · espace coach',
   });
 }
 
@@ -414,7 +460,7 @@ export function coachNewDiagnostic(
   c: { name: string; eventLabel: string; branchLabel: string; whatsapp: string; email: string | null; subject?: string | null },
   ficheUrl: string,
 ): Built {
-  return build(`Nouvel intérêt reçu : ${c.name} (${c.eventLabel})`, {
+  return buildTeam(`Nouvel intérêt reçu : ${c.name} (${c.eventLabel})`, {
     heading: 'Un formulaire d’intérêt vient d’être soumis',
     paragraphs: ['Une candidate a terminé son parcours. Sa fiche récapitulative est prête à être relue ; reprends contact avec elle pour la suite.'],
     facts: [
@@ -426,7 +472,6 @@ export function coachNewDiagnostic(
       ...(c.email ? ([['Email', c.email]] as [string, string][]) : []),
     ],
     cta: { label: 'Ouvrir la fiche', url: ficheUrl },
-    footer: 'SheSpeaks · espace coach',
   });
 }
 
@@ -446,7 +491,7 @@ export interface StalledItem {
 export function coachStalledDigest(recipientName: string, items: StalledItem[], proposalReminders = 0): Built {
   const n = items.length;
   // the subject used to read « Relance à faire », which sounded like a reminder addressed to the coach (#47): it is a list to follow
-  return build(n === 1 ? `À suivre : ${items[0].name} n’a pas fini son formulaire` : `À suivre : ${n} candidates n’ont pas fini leur formulaire`, {
+  return buildTeam(n === 1 ? `À suivre : ${items[0].name} n’a pas fini son formulaire` : `À suivre : ${n} candidates n’ont pas fini leur formulaire`, {
     heading: n === 1 ? 'Une candidate n’a pas terminé son formulaire' : `${n} candidates n’ont pas terminé leur formulaire`,
     paragraphs: [
       `Bonjour ${first(recipientName)}, ${n === 1 ? 'cette candidate a commencé le parcours puis s’est arrêtée' : 'ces candidates ont commencé le parcours puis se sont arrêtées'}.${items.some((i) => i.email) ? (n === 1 ? ' Elle a reçu un rappel automatique par email ce matin.' : ' Celles qui ont laissé une adresse ont reçu un rappel automatique par email ce matin.') : ''} Un message WhatsApp personnel est souvent le meilleur coup de pouce : le lien ci-dessous l’ouvre avec un message prêt à envoyer.`,
@@ -457,17 +502,15 @@ export function coachStalledDigest(recipientName: string, items: StalledItem[], 
       ...(proposalReminders > 0 ? [`Propositions relancées ce matin : ${proposalReminders}`] : []),
     ],
     cta: { label: 'Voir les candidates en cours', url: `${appUrl()}/admin/candidates?status=en_cours` },
-    footer: 'SheSpeaks · espace coach',
   });
 }
 
 export function candidateAssignedEmail(coachName: string, candidateName: string, url: string): Built {
-  return build('Une candidate t’a été confiée', {
+  return buildTeam('Une candidate t’a été confiée', {
     heading: 'Une candidate t’a été confiée',
     paragraphs: [`Bonjour ${first(coachName)}, ${candidateName} fait désormais partie des candidates que tu accompagnes. Sa fiche est prête : tu y trouves son parcours, ses messages et la suite à lui proposer.`],
     facts: [['Candidate', candidateName]],
     cta: { label: 'Ouvrir la fiche', url },
-    footer: 'SheSpeaks · espace coach',
   });
 }
 
@@ -479,11 +522,14 @@ export function loginCodeEmail(code: string, loc: Locale, who: 'candidate' | 'co
       heading: code,
       paragraphs: ['Tape ce code sur la page où tu l’as demandé. Il est valable 10 minutes et ne sert qu’une fois.', 'Si tu n’as rien demandé, ignore cet email.'],
       footer,
+      why: 'code',
     })
     : build(who === 'coach' ? `Your SheSpeaks login code: ${code}` : `Your SheSpeaks code: ${code}`, {
       heading: code,
       paragraphs: ['Type this code on the page where you asked for it. It is valid for 10 minutes and works only once.', 'If you didn’t ask for it, ignore this email.'],
       footer: who === 'coach' ? 'SheSpeaks · coach space' : undefined,
+      why: 'code',
+      loc,
     });
 }
 
@@ -492,5 +538,6 @@ export function coachInvite(name: string, invitedBy: string, loginUrl: string): 
     heading: `Bienvenue ${first(name)} !`,
     paragraphs: [`${invitedBy} t’invite à rejoindre l’espace coach SheSpeaks pour accompagner des candidates jusqu’au jour J.`, `Connecte-toi sur ${loginUrl} avec cette adresse email : tu recevras un code.`],
     footer: 'SheSpeaks · espace coach',
+    why: 'invite',
   });
 }

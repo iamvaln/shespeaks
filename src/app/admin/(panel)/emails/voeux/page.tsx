@@ -3,7 +3,7 @@ import { pageGate } from '@/lib/authz';
 import { statusLabel } from '@/lib/db';
 import { one } from '@/lib/admin-format';
 import { greetingRecipients } from '@/lib/greetings';
-import { candidateGreetings2027, mailConfigured } from '@/lib/mail';
+import { candidateGreetings2027, mailConfigured, STOP_EXAMPLE } from '@/lib/mail';
 import { PendingButton } from '@/components/PendingButton';
 import { sendGreetingsAction, testGreetingsAction } from '../../../actions';
 
@@ -14,9 +14,10 @@ export default async function Wishes({ searchParams }: { searchParams: Promise<{
   const sp = await searchParams;
   const me = await pageGate('emails.send');
   const list = await greetingRecipients();
-  const left = list.filter((r) => !r.sent);
-  const done = list.length - left.length;
-  const mail = candidateGreetings2027();
+  const left = list.filter((r) => !r.sent && !r.off);
+  const done = list.filter((r) => r.sent).length;
+  const refused = list.filter((r) => !r.sent && r.off).length;
+  const mail = candidateGreetings2027(STOP_EXAMPLE);
   const msg = one(sp.msg);
   const err = one(sp.err);
   return (
@@ -39,7 +40,8 @@ export default async function Wishes({ searchParams }: { searchParams: Promise<{
 
       <section className="a-card a-stack" aria-labelledby="h-to">
         <h2 id="h-to" className="a-h2">Destinataires</h2>
-        {left.length === 0 ? <p className="a-muted" style={{ margin: 0 }}>{list.length ? 'Toutes les candidates l’ont reçu.' : 'Aucune candidate avec une adresse email.'}</p> : (
+        {refused > 0 && <p className="a-muted" style={{ margin: 0 }}>{refused} candidate{refused > 1 ? 's ne sont pas listées : elles ne veulent' : ' n’est pas listée : elle ne veut'} plus recevoir de nouvelles par email.</p>}
+        {left.length === 0 ? <p className="a-muted" style={{ margin: 0 }}>{list.length ? (refused ? 'Plus personne à qui l’envoyer.' : 'Toutes les candidates l’ont reçu.') : 'Aucune candidate avec une adresse email.'}</p> : (
           <form action={sendGreetingsAction} className="a-stack">
             <p className="a-muted" style={{ margin: 0 }}>Décoche celles à qui tu ne veux pas l’envoyer (dossiers de test, par exemple).</p>
             {left.map((r) => (

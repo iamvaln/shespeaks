@@ -13,3 +13,6 @@ export function mailboxKey(email: string): string {
   if (domain === 'gmail.com') local = local.replace(/\./g, '');
   return `${local}@${domain}`;
 }
+
+/** Where anyone writes to SheSpeaks about her data or the emails she receives (the privacy page and the bottom of every email). */
+export const CONTACT_EMAIL = 'shespeaks@techiesconnect.org';
