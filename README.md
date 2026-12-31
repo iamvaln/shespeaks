@@ -180,7 +180,8 @@ After the diagnostic, the coach and the candidate go through a short series of e
 
 The Settings page (coach space) holds the dates shared by every candidate: the last day to send an interest (`interest_deadline`), the internal submission date, the rehearsal day (`rehearsal_date`, with a free note `rehearsal_info`) and the switch for the calendar reminders. Empty = not set (no closing). Warnings (never blocking) point at dates that leave less than 14 days of preparation.
 
-- **Closing**: the deadline day is open all day (Douala time, UTC+1); the next day no new dossier starts and no unfinished one is sent, unless the coach opens the fiche of an unfinished dossier and uses « Admettre malgré la clôture ». The form, the sign-in page and the home page say so.
+- **Closing**: the deadline day is open all day (Douala time, UTC+1); the next day no new dossier starts and no unfinished one is sent, unless the team opens the fiche of an unfinished dossier and uses « Admettre malgré la clôture ». The form, the sign-in page and the home page say so. An unfinished dossier also closes with its own event: a week before its call for speakers closes, once the event is over, or, when the event has no date (« Autre », dates to confirm), when no event is on offer any more. The rule is one function (`src/lib/admission.ts`), applied by the pages and by the API: `/api/diag/save`, `/api/diag/verify`, and adding photos or giving consent on an unfinished dossier.
+- **After the closing, a form already sent goes on**: her space, the exchanges with her coach, her photos and her messages stay open. She cannot start another dossier.
 - **Events offered**: only events with a real date that is still ahead (and after the rehearsal day when it is set). « Autre » is no longer offered; an existing dossier keeps its value. Dossiers already on « Autre » or on an event without a date can be listed with:
 
   ```sql
