@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { candidateCoachMessage, coachCandidateMessage, candidateChoiceSent, candidateClosingReminder, candidateExchangeReminder, candidateSubmitReminder, candidatePhotoRequested, candidateProposalReminder, candidateReadyToSubmit, candidateSubjectSent, coachCandidateAnswered } from '../src/lib/mail.ts';
+import { candidateGreetings2027, candidateCoachMessage, coachCandidateMessage, candidateChoiceSent, candidateClosingReminder, candidateExchangeReminder, candidateSubmitReminder, candidatePhotoRequested, candidateProposalReminder, candidateReadyToSubmit, candidateSubjectSent, coachCandidateAnswered } from '../src/lib/mail.ts';
 
 const url = 'https://shespeaks.test/acces';
 const ai = /\bIA\b|\bAI\b|intelligence artificielle|artificial intelligence|Claude|OpenAI|GPT/i;
@@ -68,4 +68,12 @@ test('message emails: hers to the coaches, the coach\'s to her (FR/EN, pointing 
   const c = coachCandidateMessage({ name: 'Awa' }, 'Je peux changer de format ?', 'https://x.test/admin/candidates/3', 'le sujet proposé');
   assert.match(c.subject, /Awa a écrit un message/);
   assert.match(c.text, /À propos de\s?: le sujet proposé/u);
+});
+
+test('the wishes keep the usual template, with the picture above the text and the signature under it', () => {
+  const m = candidateGreetings2027();
+  const at = (x: string) => { const i = m.html.indexOf(x); assert.ok(i >= 0, x); return i; };
+  assert.ok(at('shespeaks-logo-nuit.png') < at('/email/bonne-annee-2027.jpg') && at('/email/bonne-annee-2027.jpg') < at('Hello chère SheSpeaker,') && at('À très bientôt,') < at('<strong>Valentine Nguemne</strong>'));
+  assert.ok(m.text.includes('Valentine Nguemne') && m.text.includes('https://shespeaks.techiesconnect.org'));
+  assert.ok(!candidateChoiceSent('Aïcha', url, 'fr').html.includes('/email/'), 'the other emails have no picture');
 });

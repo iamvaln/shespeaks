@@ -126,10 +126,12 @@ const esc = (s: unknown) =>
   String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 
 interface Layout {
+  image?: { path: string; alt: string }; // served by the app, across the card, above the heading
   heading: string;
   paragraphs: string[]; // plain text; escaped here
   facts?: [string, string][];
   cta?: { label: string; url: string };
+  signature?: { name: string; role: string; url: string };
   footer?: string;
 }
 
@@ -140,7 +142,7 @@ function render(l0: Layout): { html: string; text: string } {
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#F4F3F7"><tr><td align="center" style="padding:24px 12px">
 <table role="presentation" width="560" cellpadding="0" cellspacing="0" style="max-width:560px;width:100%;background:#fff;border-radius:12px;overflow:hidden;border:1px solid #D9D7E2">
 <tr><td style="background:#111528;padding:22px 28px"><img src="${logo}" alt="SheSpeaks by Techies Connect'" height="44" style="display:block;height:44px;width:auto"></td></tr>
-<tr><td style="padding:28px">
+${l.image ? `<tr><td><img src="${esc(appUrl() + l.image.path)}" alt="${esc(l.image.alt)}" width="560" style="display:block;width:100%;height:auto"></td></tr>\n` : ''}<tr><td style="padding:28px">
 <h1 style="margin:0 0 16px;font-size:24px;line-height:30px;font-weight:800">${esc(l.heading)}</h1>
 ${l.paragraphs.map((p) => `<p style="margin:0 0 14px;font-size:16px;line-height:24px">${esc(p).replace(/\n/g, '<br>')}</p>`).join('')}
 ${
@@ -150,7 +152,7 @@ ${
         .join('')}</table>`
     : ''
 }
-${l.cta ? `<p style="margin:22px 0 8px"><a href="${esc(l.cta.url)}" style="display:inline-block;background:#F5A524;color:#111528;font-weight:700;text-decoration:none;padding:13px 26px;border-radius:999px;font-size:16px">${esc(l.cta.label)}</a></p><p style="margin:0 0 6px;font-size:12px;color:#4F5570;word-break:break-all">${esc(l.cta.url)}</p>` : ''}
+${l.cta ? `<p style="margin:22px 0 8px"><a href="${esc(l.cta.url)}" style="display:inline-block;background:#F5A524;color:#111528;font-weight:700;text-decoration:none;padding:13px 26px;border-radius:999px;font-size:16px">${esc(l.cta.label)}</a></p><p style="margin:0 0 6px;font-size:12px;color:#4F5570;word-break:break-all">${esc(l.cta.url)}</p>` : ''}${l.signature ? `<p style="margin:0;font-size:16px;line-height:24px"><strong>${esc(l.signature.name)}</strong><br>${esc(l.signature.role)}<br><a href="${esc(l.signature.url)}" style="color:#111528">${esc(l.signature.url)}</a></p>` : ''}
 </td></tr>
 <tr><td style="padding:16px 28px;border-top:1px solid #D9D7E2;font-size:12px;color:#4F5570;letter-spacing:.12em;text-transform:uppercase;font-family:'IBM Plex Mono',monospace">${esc(l.footer ?? "SheSpeaks by Techies Connect'")}</td></tr>
 </table></td></tr></table></body></html>`;
@@ -160,6 +162,7 @@ ${l.cta ? `<p style="margin:22px 0 8px"><a href="${esc(l.cta.url)}" style="displ
     ...l.paragraphs.flatMap((p) => [p, '']),
     ...(l.facts ? [...l.facts.map(([k, v]) => `${k} : ${v}`), ''] : []),
     ...(l.cta ? [`${l.cta.label} : ${l.cta.url}`, ''] : []),
+    ...(l.signature ? [l.signature.name, l.signature.role, l.signature.url, ''] : []),
     '—',
     l.footer ?? "SheSpeaks by Techies Connect'",
   ].join('\n');
@@ -198,6 +201,26 @@ export function candidateStarted(c: { name: string }, resumeUrl: string, loc: Lo
         ],
         cta: { label: 'Resume my form', url: resumeUrl },
       });
+}
+
+/** The team's wishes at the end of the first cohort, sent once by hand from the admin (greetings.ts). Written by the founder, in French only. */
+export function candidateGreetings2027(): Built {
+  return build('Merci et belle année 2027, chère SheSpeaker !', {
+    image: { path: '/email/bonne-annee-2027.jpg', alt: 'Happy New Year SheSpeaker! 2027' },
+    heading: 'Hello chère SheSpeaker,',
+    paragraphs: [
+      'En cette fin d’année 2026, je tenais personnellement à te remercier pour l’intérêt que tu as porté à SheSpeaks et pour la confiance que tu nous as accordée à l’occasion de notre toute première cohorte.',
+      'Que tu aies pu monter sur scène ou non, j’aimerais que tu retiennes une chose : avoir osé envisager de prendre la parole est déjà un premier pas important.',
+      'Si tu n’as pas pu aller au bout de cette aventure, j’espère sincèrement que ce n’est que partie remise. Ne renonce pas à cette ambition. D’autres occasions se présenteront et nous serons ravis de t’accompagner à nouveau.',
+      'Si tu as eu l’occasion de monter sur scène, toutes mes félicitations ! J’espère que cette expérience n’est que le début d’une longue aventure et que tu continueras à partager tes connaissances, tes expériences et tes idées sur de nombreuses autres scènes.',
+      'Chez SheSpeaks, nous avons également beaucoup appris grâce à vous, et cette première cohorte nous conforte dans notre volonté de poursuivre l’aventure en 2027.',
+      'De nouvelles cohortes se préparent, et si tu as déjà un événement en ligne de mire, n’hésite pas à nous en parler.',
+      'Encore une fois, merci d’avoir fait partie des premières à croire en SheSpeaks.',
+      'Je te souhaite une merveilleuse année 2027, pleine d’opportunités, d’accomplissements et, bien évidemment, de nouvelles scènes à conquérir !',
+      'À très bientôt,',
+    ],
+    signature: { name: 'Valentine Nguemne', role: 'Initiatrice de SheSpeaks by Techies Connect’', url: 'https://shespeaks.techiesconnect.org' },
+  });
 }
 
 export function candidateConfirmation(c: { name: string }, planUrl: string, loc: Locale): Built {

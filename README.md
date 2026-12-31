@@ -241,6 +241,7 @@ How sending behaves: confirmations/notifications are sent **after** the response
 | **Closing of the form** (J-3, J-1 before the last day to send an interest) | **candidate** with an unfinished form | days left, sign-in page link (`calendar_closing`) |
 | **Exchange to finish** (J-7, J-3, J-1 before the internal date) | **candidate** whose turn it is | what her coach waits for, link to her space (`calendar_exchange`) |
 | **Submission** (J-7, J-3, J-1, the day itself) | **candidate** whose subject is approved and photo validated | the date to submit by, where, link (`calendar_submit`) |
+| **Wishes 2027** (by hand, Admin → Emails → « Envoyer les vœux 2027 ») | the **candidates** ticked, once per mailbox | the founder's message, in French (`greetings_2027`); a test can go to oneself first |
 | Coach login / invitation | coach | one-time code (10 min) |
 
 Without `RESEND_API_KEY`, emails are only recorded in **Admin → Emails** (nothing is sent), which is handy for local testing. Delay, interval, max count, extra recipients: **Admin → Paramètres**. After the last day to send an interest the unfinished-form reminders stop, except for dossiers the coach admitted.
