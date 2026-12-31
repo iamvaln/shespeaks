@@ -18,6 +18,7 @@ import type { AiProvider } from '@/lib/ai-topics';
 import { removeObject } from '@/lib/storage';
 import { selectPhoto } from '@/lib/photos';
 import { sendReminderNow } from '@/lib/reminders';
+import { setEmailsOff } from '@/lib/emails-off';
 import { sendGreetings, sendGreetingsTest } from '@/lib/greetings';
 import { requestIp } from '@/lib/ratelimit';
 import { isEmail } from '@/lib/questions';
@@ -154,6 +155,17 @@ export async function changeCandidateEmailAction(f: FormData) {
   if (!r.changed) return back(cpath(id, tab), 'Adresse inchangée.');
   revalidatePath(`/admin/candidates/${id}`);
   return back(cpath(id, tab), 'Email enregistré : il devra être vérifié de nouveau');
+}
+
+/** She told the team that she no longer wants the reminders and the news by email (or wants them again): same choice as her own link. */
+export async function emailsOffAction(f: FormData) {
+  const id = num(f, 'id');
+  await onCandidate('candidates.follow', id);
+  const c = await getCandidate(id);
+  if (!c?.email) return back(cpath(id, str(f, 'tab')), 'Elle n’a pas d’adresse email.', true);
+  const off = str(f, 'on') === '1';
+  await setEmailsOff(c, off);
+  return back(cpath(id, str(f, 'tab')), off ? 'C’est noté : elle ne recevra plus les rappels ni les nouvelles par email.' : 'C’est noté : elle recevra de nouveau les rappels et les nouvelles par email.');
 }
 
 /** « J'ai vérifié »: the coach has looked at what Vigie flagged. */
@@ -320,6 +332,7 @@ export async function remindNowAction(f: FormData) {
   if (sent === 'logged') return back(cpath(id, tab), `Rappel non envoyé : l’envoi d’emails n’est pas configuré${emailsPage ? ', il est seulement enregistré dans la page Emails' : ''}. Écris-lui sur WhatsApp.`, true);
   if (sent === 'failed') return back(cpath(id, tab), `Le rappel n’est pas parti : l’envoi a échoué${emailsPage ? ' (détail dans la page Emails)' : ''}. Écris-lui sur WhatsApp.`, true);
   if (sent === 'today') return back(cpath(id, tab), 'Déjà relancée par email aujourd’hui : un seul email par jour. Écris-lui sur WhatsApp si besoin.', true);
+  if (sent === 'off') return back(cpath(id, tab), 'Rappel non envoyé : elle ne veut plus recevoir de rappels par email.', true);
   // the button « Admettre malgré la clôture » is shown only to whoever may admit late: anyone else asks an admin
   if (sent === 'closed') return back(cpath(id, tab), `Les candidatures sont closes pour ce dossier : son lien ne mènerait qu’à la page « candidatures closes ». ${can(m, 'candidates.admit_late') ? 'Admets-la d’abord (bouton « Admettre malgré la clôture »)' : 'Demande d’abord à un admin de l’admettre malgré la clôture'}, puis renvoie le rappel.`, true);
   return back(cpath(id, tab), 'Impossible : pas d’email ou formulaire déjà terminé', true);

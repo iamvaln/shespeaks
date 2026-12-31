@@ -42,6 +42,7 @@ export interface Candidate {
   submitted_at?: string | null;
   reopened_at?: string | null; // « Rouvrir les échanges »: only her confirmation counts as submitted again
   admitted_late_at?: string | null; // admitted by the team after the last day to send an interest: her form stays open
+  emails_off_at?: string | null; // she refuses the reminders and the news; read it through emails-off.ts, which follows her mailbox
   vigie_check_id?: string | null; // Vigie's accepted check (never a block)
   vigie_verdict?: 'allow' | 'review' | null;
   vigie_reasons?: { code: string; field: string }[] | null;

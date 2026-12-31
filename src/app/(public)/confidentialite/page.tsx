@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import { getLocale } from '@/lib/locale';
 import { t } from '@/lib/i18n';
+import { CONTACT_EMAIL } from '@/lib/contact';
 import { langParam } from '@/lib/article-rules';
 import { SiteHeader } from '@/components/SiteHeader';
 import { SiteFooter } from '@/components/SiteFooter';
@@ -8,7 +9,7 @@ import '../landing.css';
 import '../articles/articles.css';
 
 // What SheSpeaks does with candidates' data (Cameroon law n° 2024/017). Static copy from i18n.ts; `?lang=fr|en` sets the page language.
-const CONTACT = 'shespeaks@techiesconnect.org';
+const CONTACT = CONTACT_EMAIL;
 type Props = { searchParams: Promise<{ lang?: string | string[] }> };
 const pageLang = async (sp: Props['searchParams']) => langParam((await sp).lang) ?? (await getLocale());
 
