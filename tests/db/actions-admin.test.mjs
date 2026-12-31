@@ -69,7 +69,7 @@ const signIn = async (coachId) => { globalThis.__ssCookies[COACH_COOKIE] = await
 const form = (fields) => { const f = new FormData(); for (const [k, v] of Object.entries(fields)) f.append(k, String(v)); return f; };
 const rolesOf = async (id) => (await raw`select role from team_roles where coach_id=${id} order by role`).map((r) => r.role);
 
-const TABLES = ['devfest_events', 'coaches', 'team_roles', 'settings', 'email_domain_rules', 'articles'];
+const TABLES = ['devfest_events', 'coaches', 'team_roles', 'settings', 'email_domain_rules', 'articles', 'email_log', 'calendar_reminders'];
 const snapshot = async () => {
   const out = {};
   for (const t of TABLES) out[t] = JSON.stringify(await raw.unsafe(`select * from ${t} x order by x::text`));
@@ -86,6 +86,8 @@ test('a coach alone is refused by every admin-only action, and nothing is writte
     ['setRolesAction', { id: D, role_admin: '1', role_coach: '1' }],
     ['saveSettingsAction', { notification_email: 'x@example.org' }],
     ['recoverStuckAction', {}],
+    ['testGreetingsAction', {}],
+    ['sendGreetingsAction', { ids: 1 }],
     ['saveDomainRuleAction', { domain: 'bad.org', kind: 'block' }],
     ['deleteDomainRuleAction', { id: 1 }],
     ['createArticleAction', {}],
@@ -142,4 +144,46 @@ test('toggleCoachAction: not oneself; a coach is deactivated and her candidates 
   assert.equal((await raw`select coach_id from candidates where id=${cand}`)[0].coach_id, null);
   await assert.rejects(() => actions.toggleCoachAction(form({ id: D })), /msg=/);
   assert.equal((await raw`select active from coaches where id=${D}`)[0].active, 1);
+});
+
+test('the wishes go once to each mailbox ticked, and a failed one can be sent again', { skip }, async () => {
+  await signIn(A);
+  const add = async (name, email, extra = {}) => (await raw`insert into candidates ${raw({ name, email, locale: 'fr', city: 'yaounde', branch: 'A', ...extra })} returning id`)[0].id;
+  const page = (q) => (e) => { assert.ok(e.message.startsWith(`redirect /admin/emails/voeux?${q}`), decodeURIComponent(e.message)); return true; };
+  const one = await add('Une', 'une.v@gmail.com');
+  const twin = await add('Une bis', 'unev+2@gmail.com'); // the same mailbox
+  const started = await add('Commencée', 'commencee-v@example.org');
+  const unticked = await add('Décochée', 'decochee-v@example.org');
+  const nomail = await add('Sans email', null);
+  const { greetingRecipients } = await import('../../src/lib/greetings.ts');
+  const listed = (await greetingRecipients()).map((r) => r.id);
+  assert.ok(listed.includes(twin) && listed.includes(started) && listed.includes(unticked));
+  assert.ok(!listed.includes(one) && !listed.includes(nomail), 'one line per mailbox, none without an address');
+
+  await assert.rejects(() => actions.sendGreetingsAction(form({})), page('err='));
+  const ticked = () => { const f = new FormData(); for (const id of [one, twin, started, nomail, 999999]) f.append('ids', String(id)); return f; };
+  const sent = async () => (await raw`select to_addr, status from email_log where kind='greetings_2027' order by id`).map((r) => `${r.to_addr} ${r.status}`).sort();
+
+  // Resend refuses: nothing is marked as sent
+  const realFetch = globalThis.fetch;
+  process.env.RESEND_API_KEY = 're_test'; process.env.RESEND_MIN_GAP_MS = '0';
+  try {
+    globalThis.fetch = async () => new Response(JSON.stringify({ message: 'no' }), { status: 422 });
+    await assert.rejects(() => actions.sendGreetingsAction(ticked()), page('err='));
+    assert.equal((await raw`select 1 from calendar_reminders where key='greetings:2027'`).length, 0);
+    await raw`delete from email_log`;
+    const to = [];
+    globalThis.fetch = async (_u, o) => { to.push(JSON.parse(o.body)); return new Response(JSON.stringify({ id: 'x' }), { status: 200 }); };
+    await Promise.allSettled([actions.sendGreetingsAction(ticked()), actions.sendGreetingsAction(ticked())]); // a double click
+    await assert.rejects(() => actions.sendGreetingsAction(ticked()), page('msg=0'));
+    assert.deepEqual(to.map((m) => m.to).flat().sort(), ['commencee-v@example.org', 'unev+2@gmail.com']);
+    assert.ok(to.every((m) => m.html.includes('/email/bonne-annee-2027.jpg')));
+  } finally {
+    globalThis.fetch = realFetch; delete process.env.RESEND_API_KEY; delete process.env.RESEND_MIN_GAP_MS;
+  }
+  assert.deepEqual(await sent(), ['commencee-v@example.org sent', 'unev+2@gmail.com sent']);
+  assert.deepEqual((await greetingRecipients()).filter((r) => r.sent).map((r) => r.id).sort((a, b) => a - b), [twin, started].sort((a, b) => a - b));
+
+  await assert.rejects(() => actions.testGreetingsAction(), page('msg='));
+  assert.equal((await raw`select to_addr from email_log where kind='greetings_2027_test'`)[0].to_addr, (await raw`select email from coaches where id=${A}`)[0].email);
 });

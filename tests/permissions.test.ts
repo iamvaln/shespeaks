@@ -14,7 +14,7 @@ test('coach grants exactly the six candidate permissions, own', () => {
 });
 
 test('admin grants every permission, all', () => {
-  assert.equal(PERMISSIONS.length, 20);
+  assert.equal(PERMISSIONS.length, 21);
   assert.ok(PERMISSIONS.every((p) => ROLE_GRANTS.admin[p] === 'all'));
 });
 

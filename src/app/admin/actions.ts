@@ -18,6 +18,7 @@ import type { AiProvider } from '@/lib/ai-topics';
 import { removeObject } from '@/lib/storage';
 import { selectPhoto } from '@/lib/photos';
 import { sendReminderNow } from '@/lib/reminders';
+import { sendGreetings, sendGreetingsTest } from '@/lib/greetings';
 import { requestIp } from '@/lib/ratelimit';
 import { isEmail } from '@/lib/questions';
 import { clearDomainRulesCache, normaliseRuleDomain } from '@/lib/email-domains';
@@ -492,6 +493,24 @@ export async function recoverStuckAction() {
   revalidatePath('/admin/settings');
   if (rows.length === 0) return back('/admin/settings', 'Aucun dossier bloqué.');
   return back('/admin/settings', `${finished} dossier${finished > 1 ? 's' : ''} finalisé${finished > 1 ? 's' : ''} sur ${rows.length}${finished < rows.length ? (finished === 0 ? ' : aucun n’a abouti, détail dans le journal du serveur' : ' : les autres ont échoué, détail dans le journal du serveur') : ''}.`, finished < rows.length);
+}
+
+// ---- the wishes, sent once to the candidates ticked on the page ---------------------
+const WISHES = '/admin/emails/voeux';
+export async function testGreetingsAction() {
+  const m = await allowed('emails.send');
+  const status = await sendGreetingsTest(m.email);
+  return back(WISHES, status === 'failed' ? 'Le test n’est pas parti : le détail est dans Emails.' : status === 'logged' ? 'Resend n’est pas configuré : le test est seulement journalisé.' : `Test envoyé à ${m.email}.`, status === 'failed');
+}
+export async function sendGreetingsAction(f: FormData) {
+  await allowed('emails.send');
+  const ids = f.getAll('ids').map(Number).filter((n) => Number.isSafeInteger(n) && n > 0);
+  if (!ids.length) return back(WISHES, 'Coche au moins une destinataire.', true);
+  const r = await sendGreetings(ids);
+  const parts = [`${r.sent} email${r.sent > 1 ? 's' : ''} envoyé${r.sent > 1 ? 's' : ''}`];
+  if (r.logged) parts.push(`${r.logged} seulement journalisé${r.logged > 1 ? 's' : ''} (Resend n’est pas configuré)`);
+  if (r.failed) parts.push(`${r.failed} en échec : relance l’envoi pour réessayer, le détail est dans Emails`);
+  return back(WISHES, `${parts.join(', ')}.`, r.failed > 0);
 }
 
 // ---- exchanges with the candidate (proposals flow) -------------------------------

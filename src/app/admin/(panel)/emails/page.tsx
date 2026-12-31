@@ -2,7 +2,7 @@ import Link from 'next/link';
 import { all } from '@/lib/db';
 import { fmtDate } from '@/lib/i18n';
 import { mailConfigured } from '@/lib/mail';
-import { pageGate } from '@/lib/authz';
+import { can, pageGate } from '@/lib/authz';
 import { one } from '@/lib/admin-format';
 
 export const dynamic = 'force-dynamic';
@@ -12,6 +12,7 @@ const KINDS: Record<string, string> = {
   candidate_started: 'Candidate · parcours commencé', candidate_confirmation: 'Candidate · confirmation de réception',
   candidate_reminder_1: 'Candidate · relance 1', candidate_reminder_2: 'Candidate · relance 2', candidate_reminder_manual: 'Candidate · rappel manuel',
   calendar_closing: 'Candidate · clôture du formulaire', calendar_exchange: 'Candidate · échange à finir', calendar_submit: 'Candidate · soumission à faire',
+  greetings_2027: 'Candidate · vœux 2027', greetings_2027_test: 'Équipe · test des vœux 2027',
   coach_new_diagnostic: 'Coach · nouvel intérêt', coach_stalled_digest: 'Coach · relances à faire', coach_assigned: 'Coach · candidate confiée', coach_login: 'Coach · connexion (ancien lien)', coach_code: 'Coach · code de connexion', coach_invite: 'Coach · invitation',
 };
 // Reminders are numbered up to the maximum set in Paramètres (1 to 10), so their labels are built, not listed.
@@ -23,7 +24,7 @@ const STATUS: Record<string, [string, string]> = { sent: ['envoyé', 'is-green']
 
 export default async function Emails({ searchParams }: { searchParams: Promise<{ id?: string | string[] }> }) {
   const sp = await searchParams;
-  await pageGate('emails.view');
+  const me = await pageGate('emails.view');
   const rows = await all<{ id: number; kind: string; to_addr: string; subject: string; status: string; error: string | null; at: string; body_text: string; candidate_id: number | null }>(
     'SELECT * FROM email_log ORDER BY id DESC LIMIT 200');
   const open = rows.find((r) => String(r.id) === one(sp.id));
@@ -32,6 +33,7 @@ export default async function Emails({ searchParams }: { searchParams: Promise<{
       <div>
         <h1 className="a-h1" style={{ margin: 0 }}>Emails</h1>
         <p className="a-muted" style={{ margin: '8px 0 0', maxWidth: '80ch' }}>{mailConfigured() ? 'Resend configuré : « envoyé » = accepté par Resend (l’identifiant du message est conservé pour le retrouver dans le tableau de bord Resend).' : 'Resend non configuré : les emails sont enregistrés ici (« journalisé ») mais pas envoyés. Renseigne RESEND_API_KEY et MAIL_FROM dans l’environnement pour les envoyer.'}</p>
+        {can(me, 'emails.send') && <p style={{ margin: '12px 0 0' }}><Link href="/admin/emails/voeux" className="a-more">Envoyer les vœux 2027 aux candidates</Link></p>}
       </div>
 
       {open && (
