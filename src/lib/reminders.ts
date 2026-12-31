@@ -7,8 +7,7 @@ import { screenLabelFor, screenProgress, transmissionFor } from './progress.ts';
 import { coachRecipients } from './diagnostic.ts';
 import { mailboxKey } from './contact.ts';
 import { countsAsSubmitted } from './proposals.ts';
-import { admission } from './admission.ts';
-import { admissionOpen } from './calendar.ts';
+import { admission, admissionContext, admissionFor } from './admission.ts';
 import { todayIso } from './dates.ts';
 import { mailedToday } from './calendar-journal.ts';
 import { finishFormWhatsApp } from './whatsapp.ts';
@@ -41,13 +40,13 @@ export async function runReminders(now = new Date()): Promise<ReminderReport> {
   const byRecipient = new Map<string, { name: string; items: StalledItem[] }>();
   const mailedBoxes = new Set<string>();
   const today = todayIso(now);
-  const interestDeadline = await getSetting('interest_deadline');
+  const gate = await admissionContext(today);
   const mailed = await mailedToday(today); // written to today by a pass (or on the same mailbox): one email a day, so they wait for tomorrow (nothing is claimed)
 
   for (const c of rows) {
     if (c.reminders_sent >= max) continue;
-    // after the last day to send an interest the form is closed to anyone the team has not admitted: nobody is urged to finish it
-    if (!admissionOpen({ today, interestDeadline, admittedLate: !!c.admitted_late_at })) continue;
+    // once the form is closed to her (the last day to send an interest, her event) and the team has not admitted her, she is not urged to finish it
+    if (!admissionFor(c, gate).open) continue;
     if (mailed.ids.has(c.id) || (c.email && mailed.boxes.has(mailboxKey(c.email)))) continue;
     const ref = toDate(c.reminders_sent === 0 ? c.last_activity_at : (c.last_reminder_at ?? c.last_activity_at));
     const threshold = c.reminders_sent === 0 ? first : interval;

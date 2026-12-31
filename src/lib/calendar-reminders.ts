@@ -2,6 +2,7 @@
 // Idempotent: a reminder is written to the journal (calendar_reminders) before it is sent, and given back if the send fails.
 import { all, getSetting } from './db.ts';
 import { findEvent, listEvents, type Candidate } from './data.ts';
+import { admissionContext, admissionFor } from './admission.ts';
 import { accessUrl, candidateClosingReminder, candidateExchangeReminder, candidateSubmitReminder, sendMail, type Mail } from './mail.ts';
 import { journeyOf } from './proposals.ts';
 import { screenProgress, transmissionFor } from './progress.ts';
@@ -35,6 +36,7 @@ export async function runCalendarReminders(now = new Date(), opts: { dry?: boole
   const interest = isoOrNull(await getSetting('interest_deadline'));
   const internal = isoOrNull(await getSetting('internal_deadline'));
   const events = await listEvents();
+  const gate = await admissionContext(today);
 
   const rows: { c: Candidate; kind: CalendarKind }[] = [];
   if (interest && TIERS.closing.some((tier) => reminderDue({ today, target: interest, tier }))) {
@@ -59,6 +61,7 @@ export async function runCalendarReminders(now = new Date(), opts: { dry?: boole
     const cfp = isoOrNull(ev?.cfp_close_date);
     const eventDay = isoOrNull(ev?.event_date);
     if (eventDay && eventDay < today) continue; // her event is over: nobody is urged towards it
+    if (kind === 'closing' && !admissionFor(c, gate).open) continue; // her form is already closed (her event's own last day): nothing left to finish
     if (kind !== 'closing' && cfp && cfp < today) continue; // her call has closed: nothing left to answer for or submit to
     // submission aims at the first date still ahead (today included): the team's internal date, then the call's own closing
     const target = kind === 'closing' ? interest : kind === 'exchange' ? internal : [internal, cfp].filter((d): d is string => !!d && d >= today).sort()[0] ?? null;

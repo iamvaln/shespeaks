@@ -37,12 +37,9 @@ import { getSubjectProposal } from '@/lib/ai-subject-store';
 import { UseInField } from '@/components/UseInField';
 import { initials, wordCount } from '@/lib/text';
 import { accessUrl } from '@/lib/mail';
-import { admissionOpen } from '@/lib/calendar';
 import { ficheTabs, tracksInOwnTab } from '@/lib/fiche-tabs';
 import { SiteTab } from './SiteTab';
 import { hasTalk } from '@/lib/talks';
-import { todayIso } from '@/lib/dates';
-import { getSetting } from '@/lib/db';
 import { CHOOSE_AFTER_HER, journeyOf, listProposals, lockOf, LOCK_MESSAGE, needsChoice, NEEDS_CHOICE } from '@/lib/proposals';
 import { ideaLines, journeyState, STATUS_OF_STEP, TRACKS_CLOSED_MESSAGE, tracksClosed, WAITING_SR, type ChoicePayload, type PhotoPayload, type Proposal, type SubjectPayload } from '@/lib/journey';
 import {
@@ -91,8 +88,8 @@ export default async function Fiche({ params, searchParams }: { params: Promise<
     journeyOf(id), listProposals(id), listMessages(id), may.assign ? assignableCoaches() : Promise.resolve([]),
   ]);
   const retained = tracks.filter((t) => t.state === 'retenue_coach');
-  // after the last day to send an interest, an unfinished form is closed unless the team admits it
-  const formClosed = !admissionOpen({ today: todayIso(), interestDeadline: await getSetting('interest_deadline'), admittedLate: false });
+  // an unfinished form that is closed (the last day to send an interest, or her event) stays so unless the team admits it
+  const formClosed = !c.completed_at && !(await admission({ ...c, admitted_late_at: null })).open;
   // the button needs 2 or 3 retained tracks, each with a SAVED sentence (the hook shown as a starting point is not sent)
   const choiceReady = retained.length >= 2 && retained.length <= 3 && retained.every((t) => (t.pitch ?? '').trim());
   // once she counts as submitted (her confirmation, « déjà soumise » in the form, or a status moved forward) nothing more is sent

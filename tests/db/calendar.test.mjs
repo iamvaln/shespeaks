@@ -434,6 +434,7 @@ test('the reminders follow her own event: nothing once it is over or her call ha
 
 test('one email per candidate and day across every pass and one per mailbox across runs; dossiers on one mailbox take turns', { skip }, async () => {
   await clean();
+  await raw`update devfest_events set cfp_close_date = null where city = 'ouvert'`; // the tests above leave a call date on it that closes the form
   await db.setSetting('interest_deadline', day(3));
   const a = await stalled(); const b = await stalled();
   await raw`update candidates set email = 'shared@example.org' where id in (${a}, ${b})`;
@@ -459,6 +460,7 @@ test('one email per candidate and day across every pass and one per mailbox acro
 
 test('a failed send gives back the tiers it replaced; two simultaneous runs send once; the cap holds; a stuck dossier is not urged to finish', { skip }, async () => {
   await clean();
+  await raw`update devfest_events set cfp_close_date = null where city = 'ouvert'`; // the tests above leave a call date on it that closes the form
   await db.setSetting('internal_deadline', day(0));
   const id = await finished('soumission');
   const failed = await withBrokenResend(() => cal.runCalendarReminders(at(0))); // last day: tier 0 replaces tier 1
@@ -515,4 +517,82 @@ test('a week before her event\'s call for speakers closes, the event leaves the 
   assert.ok((await data.getFormRefs()).events.some((e) => e.value === 'ouvert'), 'the last day itself is open');
   await raw`update devfest_events set cfp_close_date = null where city = 'ouvert'`;
   await reset();
+});
+
+const diag1 = { D1: 'premiere', D2: 2, D3: ['trac'] };
+
+test('a started form closes once its event is over, even without a call date; the event day itself is open; she may move to an open event', { skip }, async () => {
+  await reset();
+  await raw`insert into devfest_events (city, name, event_date) values ('bientot', 'Bientôt', ${day(5)})`;
+  const { box, ip } = fresh();
+  const { id } = await startDossier(profile(box, 'bientot'), ip);
+  await raw`update devfest_events set event_date = ${day(0)} where city = 'bientot'`;
+  assert.equal((await diag.submitScreen(await who(id), 'diag1', diag1, 'fr')).ok, true, 'the day of the event');
+  await raw`update devfest_events set event_date = ${day(-1)} where city = 'bientot'`;
+  assert.deepEqual(await diag.submitScreen(await who(id), 'diag1', diag1, 'fr'), { ok: false, errors: {}, fatal: 'closed', closedOn: day(-1) });
+  assert.equal((await diag.submitScreen(await who(id), 'profile', profile(box, 'bientot'), 'fr')).fatal, 'closed', 'her profile too, on the same event');
+  await db.setSetting('interest_deadline', day(-1));
+  assert.equal((await diag.submitScreen(await who(id), 'profile', profile(box, 'ouvert'), 'fr')).fatal, 'closed', 'past the last day, moving to another event opens nothing');
+  await reset();
+  assert.equal((await diag.submitScreen(await who(id), 'profile', profile(box, 'passe'), 'fr')).fatal, 'closed', 'nor does moving to an event that is over');
+  assert.equal((await diag.submitScreen(await who(id), 'profile', profile(box, 'ouvert'), 'fr')).ok, true, 'an event on offer: she goes on there');
+  assert.equal((await who(id)).city, 'ouvert');
+  await raw`delete from devfest_events where city = 'bientot'`;
+});
+
+test('a started form on « Autre » or an event without a date closes when no event is on offer; the team can still admit it', { skip }, async () => {
+  await reset();
+  const mk = async (city) => (await raw`insert into candidates (name, email, city, city_other, branch, status) values ('Sans Date', ${fresh().box + '@example.org'}, ${city}, ${city === 'autre' ? 'DevFest Kribi' : null}, 'A', 'en_cours') returning id`)[0].id;
+  for (const city of ['autre', 'sansdate']) {
+    const id = await mk(city);
+    assert.equal((await diag.submitScreen(await who(id), 'diag1', diag1, 'fr')).ok, true, `${city}: an event is on offer`);
+    await db.setSetting('rehearsal_date', day(200)); // no event on offer
+    assert.deepEqual(await diag.submitScreen(await who(id), 'diag1', diag1, 'fr'), { ok: false, errors: {}, fatal: 'closed', closedOn: null }, city);
+    assert.equal(await reminders.sendReminderNow(id), 'closed');
+    await raw`update candidates set admitted_late_at = now() at time zone 'utc' where id = ${id}`;
+    assert.equal((await diag.submitScreen(await who(id), 'diag1', diag1, 'fr')).ok, true, `${city}: admitted`);
+    await reset();
+  }
+});
+
+test('nobody is reminded to finish a form her event has closed', { skip }, async () => {
+  await reset();
+  await db.setSetting('reminders_enabled', 'true');
+  const mk = async (city) => (await raw`insert into candidates (name, email, city, branch, status, last_activity_at) values ('Relance', ${fresh().box + '@example.org'}, ${city}, 'A', 'en_cours', (now() at time zone 'utc') - interval '3 days') returning id`)[0].id;
+  const over = await mk('passe'); const ahead = await mk('ouvert');
+  const due = (await reminders.runReminders(new Date())).due.map((d) => d.id);
+  assert.ok(due.includes(ahead)); assert.ok(!due.includes(over));
+});
+
+test('once closed, the API takes no photo nor consent for an unfinished form; a form already sent keeps both, and her messages, but starts no other', { skip }, async () => {
+  await reset();
+  const sessions = await import('../../src/lib/sessions.ts');
+  const cookies = await import('../../src/lib/session-cookies.ts');
+  const route = (p) => import(`../../src/app/api/${p}/route.ts`);
+  const [photo, sign, commit, consent, message] = await Promise.all(['diag/photo', 'diag/photo/sign', 'diag/photo/commit', 'diag/consent', 'espace/message'].map(route));
+  const post = (r, body) => r.POST(new Request('http://localhost/x', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }));
+  const upload = () => { const f = new FormData(); f.append('file', new File([Buffer.from('not an image')], 'p.png', { type: 'image/png' })); return photo.POST(new Request('http://localhost/x', { method: 'POST', body: f })); };
+  const { box, ip } = fresh();
+  const { id } = await startDossier(profile(box, 'ouvert'), ip);
+  globalThis.__ssCookies = { [cookies.CANDIDATE_COOKIE]: await sessions.createSession({ subject: 'candidate', candidateId: id }) };
+  delete process.env.SUPABASE_URL; delete process.env.SUPABASE_SERVICE_ROLE_KEY; // local storage
+  try {
+    assert.equal((await post(consent, { consent: true })).status, 200, 'open');
+    await db.setSetting('interest_deadline', day(-1));
+    for (const [name, r] of [['photo', await upload()], ['sign', await post(sign, { size: 10, type: 'image/png' })], ['commit', await post(commit, { path: `${id}/x.png` })], ['consent', await post(consent, { consent: true })]]) {
+      assert.equal(r.status, 403, name); assert.deepEqual(await r.json(), { error: 'closed' }, name);
+    }
+    assert.equal((await post(consent, { consent: false })).status, 200, 'withdrawing her consent is always possible');
+    assert.equal((await who(id)).consent_photo, 0);
+    const del = new Request('http://localhost/x?id=1', { method: 'DELETE' }); del.nextUrl = new URL(del.url);
+    assert.equal((await photo.DELETE(del)).status, 200, 'and so is taking a photo back');
+
+    await raw`update candidates set completed_at = now() at time zone 'utc', branch = 'A', current_screen = 'done', status = 'diagnostic_recu' where id = ${id}`;
+    assert.equal((await upload()).status, 422, 'sent: the photo is looked at (this one is not an image)');
+    assert.equal((await post(sign, { size: 10, type: 'image/png' })).status, 200);
+    assert.equal((await post(consent, { consent: true })).status, 200);
+    assert.equal((await post(message, { body: 'Bonjour' })).status, 200, 'she goes on writing to her coach');
+    const other = fresh();
+    assert.equal((await diag.submitScreen(undefined, 'profile', profile(box, 'ouvert'), 'fr', other.ip, true)).fatal, 'closed', 'a second dossier does not start');
+  } finally { globalThis.__ssCookies = undefined; await reset(); }
 });

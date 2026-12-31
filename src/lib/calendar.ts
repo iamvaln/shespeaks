@@ -22,6 +22,10 @@ export function lastOfferDay(e: { cfp_close_date?: string | null }): string | nu
   const c = isoOrNull(e.cfp_close_date);
   return c ? addDays(c, -CLOSE_BEFORE_CFP_DAYS) : null;
 }
+/** The last day a form already started for this event may be sent: its last day on offer, the event day at the latest. Null without any date. */
+export function lastFormDay(e: { event_date?: string | null; cfp_close_date?: string | null }): string | null {
+  return [lastOfferDay(e), isoOrNull(e.event_date)].filter((d): d is string => !!d).sort()[0] ?? null;
+}
 
 /**
  * The events a new candidate may choose: a real event day, not yet past, after the rehearsal day when there is one, and up to a week

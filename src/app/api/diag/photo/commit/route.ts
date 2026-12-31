@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { getCandidateFromSession } from '@/lib/session-cookies';
+import { mayEditDossier } from '@/lib/admission';
 import { commitUpload, photosOf } from '@/lib/photos';
 import { touchCandidate } from '@/lib/data';
 import { photoUploaded } from '@/lib/proposals';
@@ -10,6 +11,7 @@ export const dynamic = 'force-dynamic';
 export async function POST(req: NextRequest) {
   const c = await getCandidateFromSession();
   if (!c) return NextResponse.json({ error: 'no_session' }, { status: 401 });
+  if (!(await mayEditDossier(c))) return NextResponse.json({ error: 'closed' }, { status: 403 });
   const { path } = (await req.json().catch(() => ({}))) as { path?: string };
   const r = await commitUpload(c.id, String(path ?? ''));
   if (r.error) return NextResponse.json({ error: r.error }, { status: 422 });

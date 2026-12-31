@@ -150,6 +150,8 @@ test("the digest counts only the recipient's proposal reminders", { skip }, asyn
     await raw`insert into proposals (candidate_id, kind, payload, state, sent_at) values (${c.id}, 'sujet', '{}', 'envoyee', (now() at time zone 'utc') - interval '60 hours')`;
     return c;
   };
+  // their event is still ahead: nobody is reminded to finish a form that is closed
+  await raw`insert into devfest_events (city, name, event_date) values ('yaounde', 'Yaoundé', to_char(current_date + 60, 'YYYY-MM-DD')) on conflict (city) do update set event_date = excluded.event_date, cfp_close_date = null`;
   await stalled(c1); await stalled(c2); await proposed(c1); await proposed(c2);
   const report = await rem.runReminders(new Date());
   assert.equal(report.proposalReminders, 2);
