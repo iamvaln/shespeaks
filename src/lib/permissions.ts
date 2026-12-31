@@ -23,6 +23,7 @@ export const PERMISSIONS = [
   'events.manage',
   'articles.manage',
   'emails.view',
+  'emails.send',
   'settings.manage',
   'domains.manage',
   'team.view',
