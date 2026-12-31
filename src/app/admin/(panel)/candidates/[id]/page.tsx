@@ -31,6 +31,7 @@ import { CurrentIntoView } from '@/components/CurrentIntoView';
 import { fmtDate } from '@/lib/i18n';
 import { BRANCH_LABEL } from '@/lib/diagnostic';
 import { screenLabelFor, screenProgress } from '@/lib/reminders';
+import { emailsOffSince } from '@/lib/emails-off';
 import { BRANCH_SHORT, elapsed, one, topicSummary } from '@/lib/admin-format';
 import { currentSubject } from '@/lib/ai-subject';
 import { getSubjectProposal } from '@/lib/ai-subject-store';
@@ -44,7 +45,7 @@ import { CHOOSE_AFTER_HER, journeyOf, listProposals, lockOf, LOCK_MESSAGE, needs
 import { ideaLines, journeyState, STATUS_OF_STEP, TRACKS_CLOSED_MESSAGE, tracksClosed, WAITING_SR, type ChoicePayload, type PhotoPayload, type Proposal, type SubjectPayload } from '@/lib/journey';
 import {
   addNoteAction, admitLateAction, deleteCandidateAction, changeCandidateEmailAction, followUpAction, improveSubjectAction, markHandledAction, messageAction, remindNowAction, reopenExchangesAction, reopenExchangesRedirectAction, requestPhotoAction, saveSubjectAction, selectPhotoAction,
-  clearVigieReviewAction, sendChoiceAction, sendSubjectAction, suggestTracksAction, trackAction, validatePhotoAction,
+  clearVigieReviewAction, emailsOffAction, sendChoiceAction, sendSubjectAction, suggestTracksAction, trackAction, validatePhotoAction,
 } from '../../../actions';
 
 export const metadata = { title: 'Fiche candidate' };
@@ -82,6 +83,7 @@ export default async function Fiche({ params, searchParams }: { params: Promise<
   const c = await getCandidate(id);
   if (!c || !c.name) notFound();
   const canClear = needsReview(c) && await canCandidate(me, 'candidates.follow', id); // « J'ai vérifié »: the same right as following her
+  const offSince = await emailsOffSince(c); // she refuses the reminders and the news by email (her link, or noted here)
   const clearedBy = c.vigie_cleared_by ? (await all<{ name: string }>('SELECT name FROM coaches WHERE id=?', c.vigie_cleared_by))[0]?.name : null;
   const [a, refs, subject, tracks, photos, allCoaches, ev, journeyNow, exchanges, messages, assignable] = await Promise.all([
     getAnswers(id), getRefs(), getSubject(id), getTracks(id), getPhotos(id), listCoaches(), eventFor(c),
@@ -120,7 +122,7 @@ export default async function Fiche({ params, searchParams }: { params: Promise<
     : null;
   // her form is not finished and still open: the coach can nudge her on WhatsApp with a message ready to send (#47)
   const asks = asksTransmission(c.city, refs); // her event asks the transmission questions: the step count, the resume screen, the nudge
-  const nudgeUrl = !c.completed_at && (await admission(c)).open
+  const nudgeUrl = !c.completed_at && !offSince && (await admission(c)).open
     ? finishFormWhatsApp({ whatsapp: c.whatsapp, name: c.name, locale: c.locale, screenLabel: screenLabelFor(c, asks), accessUrl: accessUrl() })
     : null;
   const subjectReady = !!subject?.title?.trim() && !!subject?.abstract?.trim();
@@ -362,7 +364,7 @@ export default async function Fiche({ params, searchParams }: { params: Promise<
               <button className="a-btn is-ghost">{c.admitted_late_at ? 'Retirer l’admission tardive' : 'Admettre malgré la clôture'}</button>
             </form>
           )}
-          {!c.completed_at && c.email && (
+          {!c.completed_at && c.email && !offSince && (
             <form action={remindNowAction}>
               <input type="hidden" name="id" value={id} /><input type="hidden" name="tab" value={tab === 'sujet' ? '' : tab} />
               <button className="a-btn is-ghost">Envoyer un rappel</button>
@@ -699,6 +701,15 @@ export default async function Fiche({ params, searchParams }: { params: Promise<
                   </div>
                 )}
                 {c.vigie_cleared_at && <><br /><span className="a-sub">Vérifié par {clearedBy ?? 'une coach'} le {fmtDate(c.vigie_cleared_at, 'fr')}</span></>}</dd>
+              {c.email && (<>
+                <dt>Rappels et nouvelles</dt><dd>
+                  {offSince ? <><span className="a-pill is-amber">N’en veut plus</span><br /><span className="a-sub" style={{ whiteSpace: 'normal' }}>Depuis le {fmtDate(offSince, 'fr')}. Elle reçoit seulement les emails de son parcours : codes, propositions, messages.</span></> : 'Les reçoit par email'}
+                  <form action={emailsOffAction} style={{ marginTop: 6 }}>
+                    <input type="hidden" name="id" value={id} /><input type="hidden" name="tab" value={tab === 'sujet' ? '' : tab} /><input type="hidden" name="on" value={offSince ? '0' : '1'} />
+                    <PendingButton className="a-btn is-ghost is-sm" pendingLabel="…" confirmText={`${offSince ? 'Reprendre' : 'Arrêter'} les rappels et les nouvelles par email ? Seulement si elle te l’a demandé.`}>{offSince ? 'Les reprendre' : 'Les arrêter'}</PendingButton>
+                  </form>
+                </dd>
+              </>)}
               <dt>Rôle</dt><dd>{c.role || '—'}</dd>
               <dt>Ancienneté</dt><dd>{fmtVal(question('profile', 'P7'), a['P7'])}</dd>
               <dt>Langue du talk</dt><dd>{fmtVal(question('diag2', 'P5'), a['P5'])}</dd>

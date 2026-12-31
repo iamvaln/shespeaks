@@ -44,3 +44,8 @@ test('console line of an email that is not sent: never its content on the produc
   const dev = consoleLine(m, { NODE_ENV: 'development' });
   assert.ok(dev.includes('123456') && dev.startsWith('[mail:logged] coach_code → a@example.org'), dev);
 });
+
+test('her link to stop the emails is not kept in the log', () => {
+  const kept = logText({ kind: 'candidate_reminder_1', text: 'Ne plus recevoir ces emails : https://x.test/desabonnement?d=7.abc-DEF_1&lang=fr' });
+  assert.ok(!kept.includes('7.abc') && kept.endsWith('&lang=fr'));
+});
