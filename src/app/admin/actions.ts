@@ -334,7 +334,7 @@ export async function admitLateAction(f: FormData) {
   if (c.completed_at) return back(cpath(id, tab), 'Son formulaire est déjà terminé : rien à admettre.', true);
   const on = str(f, 'on') === '1';
   await run(`UPDATE candidates SET admitted_late_at = ${on ? `COALESCE(admitted_late_at, now() at time zone 'utc')` : 'NULL'}, updated_at=(now() at time zone 'utc') WHERE id=?`, id);
-  return back(cpath(id, tab), on ? 'Dossier admis malgré la clôture : elle peut terminer son formulaire. Envoie-lui un rappel ou son lien d’accès.' : 'Admission retirée : si la date limite est passée, son formulaire est de nouveau clos.');
+  return back(cpath(id, tab), on ? 'Dossier admis malgré la clôture : elle peut terminer son formulaire. Envoie-lui un rappel ou son lien d’accès.' : 'Admission retirée : si la date limite ou son événement est passé, son formulaire est de nouveau clos.');
 }
 
 export async function deleteCandidateAction(f: FormData) {

@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { getCandidateFromSession } from '@/lib/session-cookies';
+import { mayEditDossier } from '@/lib/admission';
 import { addPhoto, deletePhoto, photosOf } from '@/lib/photos';
 import { touchCandidate } from '@/lib/data';
 import { storageMode } from '@/lib/storage';
@@ -13,6 +14,7 @@ const list = async (id: number) => (await photosOf(id)).map((p) => ({ id: p.id, 
 export async function POST(req: NextRequest) {
   const c = await getCandidateFromSession();
   if (!c) return NextResponse.json({ error: 'no_session' }, { status: 401 });
+  if (!(await mayEditDossier(c))) return NextResponse.json({ error: 'closed' }, { status: 403 });
   if (storageMode() === 'supabase') return NextResponse.json({ error: 'use_direct_upload' }, { status: 400 });
   const form = await req.formData().catch(() => null);
   const file = form?.get('file');
@@ -25,6 +27,7 @@ export async function POST(req: NextRequest) {
   return NextResponse.json({ photos: await list(c.id) });
 }
 
+// Taking a photo back stays possible whatever the day: closing stops what is added, not what she withdraws.
 export async function DELETE(req: NextRequest) {
   const c = await getCandidateFromSession();
   if (!c) return NextResponse.json({ error: 'no_session' }, { status: 401 });

@@ -94,7 +94,11 @@ async function saveScreen(
   const refs = await getFormRefs(todayIso(), c); // a dossier that exists may keep the event she chose, even one no longer offered
   if (!c && screenId !== 'profile') return { ok: false, errors: {}, fatal: 'no_session' };
   if (c?.completed_at) return { ok: false, errors: {}, fatal: 'already_completed' };
-  const gate = await admission(c);
+  let gate = await admission(c);
+  // closed with her own event, « Ton profil » may still move her to one that is open (a dossier left on a past event must not keep her
+  // out of the next one)
+  const asked = screenId === 'profile' && typeof values['P2'] === 'string' ? values['P2'] : null;
+  if (!gate.open && c && asked && asked !== c.city) gate = await admission({ ...c, city: asked, city_other: null });
   if (!gate.open) return { ok: false, errors: {}, fatal: 'closed', closedOn: gate.closedOn };
   const existing = c ? await getAnswers(c.id) : {};
   const merged: Answers = { ...existing, ...values };

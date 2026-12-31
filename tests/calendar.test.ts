@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { addDays, dayOf, dayStartUtc, isoOrNull, todayIso } from '../src/lib/dates.ts';
-import { admissionOpen, calendarWarnings, CLOSE_BEFORE_CFP_DAYS, lastOfferDay, openEvents, pickTier, reminderDue, rehearsalFor, urgency } from '../src/lib/calendar.ts';
+import { admissionOpen, calendarWarnings, CLOSE_BEFORE_CFP_DAYS, lastFormDay, lastOfferDay, openEvents, pickTier, reminderDue, rehearsalFor, urgency } from '../src/lib/calendar.ts';
 
 test('isoOrNull accepts real days only', () => {
   assert.equal(isoOrNull('2026-10-26'), '2026-10-26');
@@ -22,6 +22,13 @@ test('dayOf reads a UTC timestamp in the programme\'s zone (UTC+1, no summer tim
   assert.equal(dayOf('2026-10-12T10:00:00Z'), '2026-10-12');
   assert.equal(dayOf(null), null);
   assert.equal(dayOf('n’importe quoi'), null);
+});
+
+test('a started form closes on the last day its event is offered, the event day at the latest; no date = no day of its own', () => {
+  assert.equal(lastFormDay({ cfp_close_date: '2026-11-01', event_date: '2026-11-28' }), '2026-10-25');
+  assert.equal(lastFormDay({ cfp_close_date: null, event_date: '2026-11-28' }), '2026-11-28');
+  assert.equal(lastFormDay({ cfp_close_date: '2026-12-20', event_date: '2026-11-28' }), '2026-11-28', 'a call date typed after the event does not keep it open');
+  assert.equal(lastFormDay({ cfp_close_date: null, event_date: 'à confirmer' }), null);
 });
 
 test('applications are open through the whole deadline day, then closed; no deadline = open; a dossier admitted late is open', () => {
